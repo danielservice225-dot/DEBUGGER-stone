@@ -1,7 +1,7 @@
 #include "debugger/binary_inspector.hpp"\n#include "debugger/binary_parser.hpp"
 #include "debugger/disassembler.hpp"
 #include "debugger/hex_view.hpp"
-#include <array>
+#include <algorithm>\n#include <array>\n#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
