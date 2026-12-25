@@ -23,7 +23,7 @@ FetchContent_MakeAvailable(capstone)
 add_library(debugger_core
     src/core/binary_inspector.cpp
     src/core/hex_view.cpp
-    src/core/disassembler.cpp
+    src/core/disassembler.cpp\n    src/core/binary_parser.cpp
 )
 target_include_directories(debugger_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(debugger_core PUBLIC cxx_std_20)
