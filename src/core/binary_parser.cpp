@@ -8,8 +8,8 @@ std::string str(std::span<const std::uint8_t>b,std::uint64_t o,std::size_t n){ck
 Architecture elfarch(std::uint64_t m){if(m==3)return Architecture::x86;if(m==62)return Architecture::x86_64;if(m==183)return Architecture::arm64;throw std::runtime_error("Unsupported ELF machine");}
 void map(ParsedBinary&p){for(auto&s:p.sections)if(s.executable&&p.entry_point>=s.virtual_address&&p.entry_point-s.virtual_address<s.file_size){p.entry_file_offset=s.file_offset+p.entry_point-s.virtual_address;p.entry_point_mapped=true;return;}}
 ParsedBinary elf(std::span<const std::uint8_t>b){
- ck(b,0,64);bool x=b[4]==2,le=b[5]==1;if((!x&&b[4]!=1)||(b[5]!=1&&b[5]!=2))throw std::runtime_error("Unsupported ELF class/endianness");
- ParsedBinary p;p.format=BinaryFormat::elf;p.architecture=elfarch(rd(b,18,2,le));p.architecture_known=true;p.entry_point=rd(b,24,x?8:4,le);
+ ck(b,0,16);bool x=b[4]==2,le=b[5]==1;if((!x&&b[4]!=1)||(b[5]!=1&&b[5]!=2))throw std::runtime_error("Unsupported ELF class/endianness");
+ ck(b,0,x?64:52);ParsedBinary p;p.format=BinaryFormat::elf;p.architecture=elfarch(rd(b,18,2,le));p.architecture_known=true;p.entry_point=rd(b,24,x?8:4,le);
  auto so=rd(b,x?40:32,x?8:4,le), es=rd(b,x?58:46,2,le), n=rd(b,x?60:48,2,le), ni=rd(b,x?62:50,2,le);
  if(!n)return p;auto min=x?64u:40u;if(es<min||ni>=n||n>100000||so>b.size()||n>(b.size()-so)/es)throw std::runtime_error("Invalid ELF section table");
  auto nh=so+ni*es, no=rd(b,nh+(x?24:16),x?8:4,le), ns=rd(b,nh+(x?32:20),x?8:4,le);ck(b,no,ns);
