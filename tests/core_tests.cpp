@@ -1,4 +1,4 @@
-#include "debugger/binary_inspector.hpp"
+#include "debugger/binary_inspector.hpp"\n#include "debugger/binary_parser.hpp"
 #include "debugger/disassembler.hpp"
 #include "debugger/hex_view.hpp"
 #include <array>
@@ -22,6 +22,10 @@ int main() {
         const auto arm_decoded = debugger::disassemble(arm64_code, debugger::Architecture::arm64);
         if (arm_decoded.empty() || arm_decoded[0].mnemonic != "nop") throw std::runtime_error("ARM64 NOP decoding test failed");
         std::filesystem::remove(path);
+        std::vector<std::uint8_t> truncated{0x7f,'E','L','F',2,1,1};
+        bool parserRejected=false;
+        try { (void)debugger::parse_binary(truncated); } catch (const std::runtime_error&) { parserRejected=true; }
+        if (!parserRejected) throw std::runtime_error("Truncated ELF parser test failed");
         std::cout << "All core tests passed.\n";
         return 0;
     } catch (const std::exception& e) { std::filesystem::remove(path); std::cerr << e.what() << '\n'; return 1; }
