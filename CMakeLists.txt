@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(DEBUGGER_stone VERSION 0.2.0 LANGUAGES C CXX)
+project(DEBUGGER_stone VERSION 0.3.0 LANGUAGES C CXX)
 
 option(DEBUGGER_STONE_BUILD_GUI "Build the Qt 6 desktop interface when available" ON)
 option(DEBUGGER_STONE_BUILD_TESTS "Build unit tests" ON)
@@ -23,7 +23,8 @@ FetchContent_MakeAvailable(capstone)
 add_library(debugger_core
     src/core/binary_inspector.cpp
     src/core/hex_view.cpp
-    src/core/disassembler.cpp\n    src/core/binary_parser.cpp
+    src/core/disassembler.cpp
+    src/core/binary_parser.cpp
 )
 target_include_directories(debugger_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(debugger_core PUBLIC cxx_std_20)
