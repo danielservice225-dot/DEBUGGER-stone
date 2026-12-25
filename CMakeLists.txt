@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(DEBUGGER_stone VERSION 0.1.0 LANGUAGES CXX)
+project(DEBUGGER_stone VERSION 0.2.0 LANGUAGES C CXX)
 
 option(DEBUGGER_STONE_BUILD_GUI "Build the Qt 6 desktop interface when available" ON)
 option(DEBUGGER_STONE_BUILD_TESTS "Build unit tests" ON)
@@ -8,12 +8,26 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+include(FetchContent)
+set(CAPSTONE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_BUILD_CSTOOL OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(CAPSTONE_BUILD_STATIC ON CACHE BOOL "" FORCE)
+FetchContent_Declare(capstone
+    GIT_REPOSITORY https://github.com/capstone-engine/capstone.git
+    GIT_TAG 5.0.3
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(capstone)
+
 add_library(debugger_core
     src/core/binary_inspector.cpp
     src/core/hex_view.cpp
+    src/core/disassembler.cpp
 )
 target_include_directories(debugger_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(debugger_core PUBLIC cxx_std_20)
+target_link_libraries(debugger_core PRIVATE capstone)
 
 if(MSVC)
     target_compile_options(debugger_core PRIVATE /W4 /permissive-)
