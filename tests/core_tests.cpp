@@ -29,9 +29,7 @@ int main() {
         bool parserRejected=false;
         try { (void)debugger::parse_binary(truncated); } catch (const std::runtime_error&) { parserRejected=true; }
         if (!parserRejected) throw std::runtime_error("Truncated ELF parser test failed");
-        std::cout << "All core tests passed.
-";
+        std::cout << "All core tests passed.\n";
         return 0;
-    } catch (const std::exception& e) { std::filesystem::remove(path); std::cerr << e.what() << '
-'; return 1; }
+    } catch (const std::exception& e) { std::filesystem::remove(path); std::cerr << e.what() << '\n'; return 1; }
 }
