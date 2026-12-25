@@ -1,7 +1,10 @@
-#include "debugger/binary_inspector.hpp"\n#include "debugger/binary_parser.hpp"
+#include "debugger/binary_inspector.hpp"
+#include "debugger/binary_parser.hpp"
 #include "debugger/disassembler.hpp"
 #include "debugger/hex_view.hpp"
-#include <algorithm>\n#include <array>\n#include <vector>
+#include <algorithm>
+#include <array>
+#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -26,7 +29,9 @@ int main() {
         bool parserRejected=false;
         try { (void)debugger::parse_binary(truncated); } catch (const std::runtime_error&) { parserRejected=true; }
         if (!parserRejected) throw std::runtime_error("Truncated ELF parser test failed");
-        std::cout << "All core tests passed.\n";
+        std::cout << "All core tests passed.
+";
         return 0;
-    } catch (const std::exception& e) { std::filesystem::remove(path); std::cerr << e.what() << '\n'; return 1; }
+    } catch (const std::exception& e) { std::filesystem::remove(path); std::cerr << e.what() << '
+'; return 1; }
 }
