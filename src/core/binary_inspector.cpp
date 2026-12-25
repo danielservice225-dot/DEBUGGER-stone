@@ -2,6 +2,7 @@
 
 #include <array>
 #include <fstream>
+#include <stdexcept>
 
 namespace debugger {
 std::string to_string(BinaryFormat format) {
