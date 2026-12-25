@@ -4,6 +4,7 @@
 #include "debugger/hex_view.hpp"
 
 #include <QComboBox>
+#include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -16,7 +17,7 @@
 #include <QWidget>
 
 #include <cstdint>
-#include <fstream>
+#include <stdexcept>
 #include <vector>
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
@@ -92,11 +93,11 @@ void MainWindow::disassembleFile() {
     }
     try {
         constexpr std::size_t maxBytes = 4096;
-        std::ifstream input(currentPath_.toStdString(), std::ios::binary);
-        if (!input) throw std::runtime_error("Impossible d'ouvrir le fichier.");
-        std::vector<std::uint8_t> bytes(maxBytes);
-        input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        bytes.resize(static_cast<std::size_t>(input.gcount()));
+        QFile input(currentPath_);
+        if (!input.open(QIODevice::ReadOnly))
+            throw std::runtime_error("Impossible d'ouvrir le fichier.");
+        const QByteArray raw = input.read(static_cast<qint64>(maxBytes));
+        std::vector<std::uint8_t> bytes(raw.begin(), raw.end());
 
         const auto selected = architecture_->currentData().toString();
         debugger::Architecture arch = debugger::Architecture::x86_64;
@@ -104,20 +105,21 @@ void MainWindow::disassembleFile() {
         else if (selected == "arm64") arch = debugger::Architecture::arm64;
 
         const auto instructions = debugger::disassemble(bytes, arch, 0, 256);
-        QString text = QString("Désassemblage %1 — %2\nMaximum : %3 octets, %4 instructions\n\n")
+        QString result = QString("Désassemblage %1 — %2\nMaximum : %3 octets, %4 instructions\n\n")
             .arg(QString::fromStdString(debugger::to_string(arch)))
-            .arg(currentPath_).arg(maxBytes).arg(256);
+            .arg(currentPath_).arg(static_cast<qulonglong>(maxBytes))
+            .arg(static_cast<qulonglong>(256));
         for (const auto& instruction : instructions) {
-            text += QString("%1  %2  %3 %4\n")
+            result += QString("%1  %2  %3 %4\n")
                 .arg(static_cast<qulonglong>(instruction.address), 8, 16, QLatin1Char('0'))
                 .arg(QString::fromStdString(instruction.bytes))
                 .arg(QString::fromStdString(instruction.mnemonic))
                 .arg(QString::fromStdString(instruction.operands));
         }
         if (instructions.empty())
-            text += "Aucune instruction décodée. Vérifiez l'architecture sélectionnée et le début du fichier.";
-        output_->setPlainText(text);
-        status_->setText(QString("%1 instruction(s) décodée(s)").arg(instructions.size()));
+            result += "Aucune instruction décodée. Vérifiez l'architecture sélectionnée et le début du fichier.";
+        output_->setPlainText(result);
+        status_->setText(QString("%1 instruction(s) décodée(s)").arg(static_cast<qulonglong>(instructions.size())));
     } catch (const std::exception& e) {
         QMessageBox::critical(this, "Disassembly failed", e.what());
     }
