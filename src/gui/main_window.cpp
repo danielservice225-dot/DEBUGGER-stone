@@ -33,7 +33,7 @@ void MainWindow::openFile() {
     try {
         const auto info = debugger::inspect_binary(path.toStdString());
         output_->setPlainText(QString("File: %1\nSize: %2 bytes\nFormat: %3\nDetails: %4\n\n%5")
-            .arg(path).arg(info.file_size)
+            .arg(path).arg(static_cast<qulonglong>(info.file_size))
             .arg(QString::fromStdString(debugger::to_string(info.format)))
             .arg(QString::fromStdString(info.description))
             .arg(QString::fromStdString(debugger::make_hex_dump(path.toStdString()))));
