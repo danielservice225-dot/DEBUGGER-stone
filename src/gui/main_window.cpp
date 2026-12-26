@@ -16,111 +16,184 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
+#include <span>
 #include <stdexcept>
-#include <vector>
+#include <string>
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
     architecture_(new QComboBox(this)),
+    sections_(new QComboBox(this)),
     output_(new QPlainTextEdit(this)),
-    status_(new QLabel("Ready", this)) {
+    status_(new QLabel("Prêt", this)) {
     setWindowTitle("DEBUGGER stone");
     resize(1000, 700);
     output_->setReadOnly(true);
     output_->setLineWrapMode(QPlainTextEdit::NoWrap);
 
-    architecture_->addItem("x86 (32-bit)", "x86");
-    architecture_->addItem("x64 (64-bit)", "x64");
+    architecture_->addItem("x86 (32 bits)", "x86");
+    architecture_->addItem("x64 (64 bits)", "x64");
     architecture_->addItem("ARM64", "arm64");
+    sections_->setMinimumWidth(180);
+    sections_->setEnabled(false);
 
     auto* central = new QWidget(this);
     auto* layout = new QVBoxLayout(central);
     auto* tools = new QHBoxLayout();
-    auto* disassembleButton = new QPushButton("Désassembler", central);
+    auto* disassembleButton = new QPushButton("Désassembler la section", central);
     auto* hexButton = new QPushButton("Vue hexadécimale", central);
     tools->addWidget(new QLabel("Architecture :", central));
     tools->addWidget(architecture_);
+    tools->addWidget(new QLabel("Section :", central));
+    tools->addWidget(sections_);
     tools->addWidget(disassembleButton);
     tools->addWidget(hexButton);
-    tools->addStretch();
     layout->addLayout(tools);
     layout->addWidget(output_);
     setCentralWidget(central);
 
-    auto* fileMenu = menuBar()->addMenu("&File");
-    auto* openAction = fileMenu->addAction("&Open...");
+    auto* fileMenu = menuBar()->addMenu("&Fichier");
+    auto* openAction = fileMenu->addAction("&Ouvrir...");
     connect(openAction, &QAction::triggered, this, &MainWindow::openFile);
     connect(disassembleButton, &QPushButton::clicked, this, &MainWindow::disassembleFile);
     connect(hexButton, &QPushButton::clicked, this, &MainWindow::showHexView);
     statusBar()->addWidget(status_);
-    output_->setPlainText("Ouvrez un fichier pour afficher ses informations, son contenu hexadécimal ou son désassemblage.");
+    output_->setPlainText("Ouvrez un exécutable PE, ELF ou Mach-O pour afficher ses sections et son point d'entrée.");
 }
 
 void MainWindow::openFile() {
-    const auto path = QFileDialog::getOpenFileName(this, "Open binary");
+    const auto path = QFileDialog::getOpenFileName(this, "Ouvrir un exécutable");
     if (path.isEmpty()) return;
     try {
-        const auto info = debugger::inspect_binary(path.toStdString());
+        QFile input(path);
+        if (!input.open(QIODevice::ReadOnly))
+            throw std::runtime_error("Impossible d'ouvrir le fichier.");
+        constexpr qint64 maxFileSize = 256LL * 1024LL * 1024LL;
+        if (input.size() < 0 || input.size() > maxFileSize)
+            throw std::runtime_error("Fichier trop volumineux pour cette version (limite : 256 Mio).");
+        const QByteArray raw = input.readAll();
+        if (input.error() != QFileDevice::NoError)
+            throw std::runtime_error("Erreur pendant la lecture du fichier.");
+
+        currentBytes_.assign(raw.begin(), raw.end());
         currentPath_ = path;
-        output_->setPlainText(QString("File: %1\nSize: %2 bytes\nFormat: %3\nDetails: %4\n\n%5")
-            .arg(path).arg(static_cast<qulonglong>(info.file_size))
-            .arg(QString::fromStdString(debugger::to_string(info.format)))
-            .arg(QString::fromStdString(info.description))
-            .arg(QString::fromStdString(debugger::make_hex_dump(path.toStdString()))));
-        status_->setText("Opened: " + path);
+        parsed_ = debugger::ParsedBinary{};
+        sections_->clear();
+        sections_->setEnabled(false);
+
+        QString details;
+        try {
+            parsed_ = debugger::parse_binary(currentBytes_);
+            details += QString("Format : %1\nArchitecture : %2\n")
+                .arg(QString::fromStdString(debugger::to_string(parsed_.format)))
+                .arg(QString::fromStdString(debugger::to_string(parsed_.architecture)));
+            details += parsed_.entry_point
+                ? QString("Point d'entrée : 0x%1\n").arg(parsed_.entry_point, 0, 16)
+                : QString("Point d'entrée : non défini\n");
+            details += parsed_.entry_point_mapped
+                ? QString("Position du point d'entrée dans le fichier : 0x%1\n").arg(parsed_.entry_file_offset, 0, 16)
+                : QString("Point d'entrée : non associé à une section exécutable\n");
+            details += QString("Sections exécutables : %1\n\n").arg(static_cast<qulonglong>(parsed_.sections.size()));
+
+            for (std::size_t i = 0; i < parsed_.sections.size(); ++i) {
+                const auto& section = parsed_.sections[i];
+                sections_->addItem(QString("%1  (0x%2, %3 octets)")
+                    .arg(QString::fromStdString(section.name))
+                    .arg(section.virtual_address, 0, 16)
+                    .arg(static_cast<qulonglong>(section.file_size)),
+                    static_cast<int>(i));
+                details += QString("%1 | offset fichier=0x%2 | adresse=0x%3 | taille=%4 octets\n")
+                    .arg(QString::fromStdString(section.name))
+                    .arg(section.file_offset, 0, 16)
+                    .arg(section.virtual_address, 0, 16)
+                    .arg(static_cast<qulonglong>(section.file_size));
+            }
+            sections_->setEnabled(!parsed_.sections.empty());
+            if (parsed_.architecture_known) {
+                const QString arch = parsed_.architecture == debugger::Architecture::x86 ? "x86" :
+                    parsed_.architecture == debugger::Architecture::arm64 ? "arm64" : "x64";
+                const int index = architecture_->findData(arch);
+                if (index >= 0) architecture_->setCurrentIndex(index);
+            }
+        } catch (const std::exception& e) {
+            details = QString("Analyse structurelle indisponible : %1\n").arg(e.what());
+            details += "Le fichier est conservé pour la vue hexadécimale, mais aucun désassemblage de section ne sera proposé.\n";
+        }
+
+        output_->setPlainText(QString("Fichier : %1\nTaille : %2 octets\n\n%3")
+            .arg(path).arg(static_cast<qulonglong>(currentBytes_.size())).arg(details));
+        status_->setText("Fichier ouvert : " + path);
     } catch (const std::exception& e) {
-        QMessageBox::critical(this, "Open failed", e.what());
+        QMessageBox::critical(this, "Ouverture impossible", e.what());
     }
 }
 
 void MainWindow::showHexView() {
-    if (currentPath_.isEmpty()) {
-        QMessageBox::information(this, "No file", "Ouvrez d'abord un fichier.");
+    if (currentBytes_.empty()) {
+        QMessageBox::information(this, "Aucun fichier", "Ouvrez d'abord un fichier.");
         return;
     }
-    try {
-        output_->setPlainText(QString::fromStdString(debugger::make_hex_dump(currentPath_.toStdString(), 4096)));
-        status_->setText("Vue hexadécimale : " + currentPath_);
-    } catch (const std::exception& e) {
-        QMessageBox::critical(this, "Hex view failed", e.what());
+    QString result;
+    constexpr std::size_t bytesPerLine = 16;
+    const auto count = std::min<std::size_t>(currentBytes_.size(), 4096);
+    for (std::size_t offset = 0; offset < count; offset += bytesPerLine) {
+        result += QString("%1  ").arg(static_cast<qulonglong>(offset), 8, 16, QLatin1Char('0'));
+        const auto end = std::min(count, offset + bytesPerLine);
+        for (std::size_t i = offset; i < end; ++i)
+            result += QString("%1 ").arg(currentBytes_[i], 2, 16, QLatin1Char('0'));
+        result += '\n';
     }
+    output_->setPlainText(result);
+    status_->setText("Vue hexadécimale : " + currentPath_);
 }
 
 void MainWindow::disassembleFile() {
-    if (currentPath_.isEmpty()) {
-        QMessageBox::information(this, "No file", "Ouvrez d'abord un fichier.");
+    if (currentBytes_.empty()) {
+        QMessageBox::information(this, "Aucun fichier", "Ouvrez d'abord un fichier.");
+        return;
+    }
+    const int selectedIndex = sections_->currentData().toInt();
+    if (selectedIndex < 0 || static_cast<std::size_t>(selectedIndex) >= parsed_.sections.size()) {
+        QMessageBox::information(this, "Aucune section", "Le fichier ne contient aucune section exécutable reconnue.");
         return;
     }
     try {
-        constexpr std::size_t maxBytes = 4096;
-        QFile input(currentPath_);
-        if (!input.open(QIODevice::ReadOnly))
-            throw std::runtime_error("Impossible d'ouvrir le fichier.");
-        const QByteArray raw = input.read(static_cast<qint64>(maxBytes));
-        std::vector<std::uint8_t> bytes(raw.begin(), raw.end());
-
-        const auto selected = architecture_->currentData().toString();
+        const auto& section = parsed_.sections[static_cast<std::size_t>(selectedIndex)];
+        if (section.file_offset > currentBytes_.size() ||
+            section.file_size > currentBytes_.size() - section.file_offset)
+            throw std::runtime_error("La section dépasse les limites du fichier.");
+        constexpr std::uint64_t maxSectionBytes = 4ULL * 1024ULL * 1024ULL;
+        const auto length = static_cast<std::size_t>(std::min(section.file_size, maxSectionBytes));
+        const auto bytes = std::span<const std::uint8_t>(currentBytes_)
+            .subspan(static_cast<std::size_t>(section.file_offset), length);
         debugger::Architecture arch = debugger::Architecture::x86_64;
+        const auto selected = architecture_->currentData().toString();
         if (selected == "x86") arch = debugger::Architecture::x86;
         else if (selected == "arm64") arch = debugger::Architecture::arm64;
 
-        const auto instructions = debugger::disassemble(bytes, arch, 0, 256);
-        QString result = QString("Désassemblage %1 — %2\nMaximum : %3 octets, %4 instructions\n\n")
+        const auto instructions = debugger::disassemble(bytes, arch, section.virtual_address, 4096);
+        QString result = QString("Section : %1\nArchitecture : %2\nAdresse virtuelle : 0x%3\nOctets analysés : %4\nInstructions : %5\n\n")
+            .arg(QString::fromStdString(section.name))
             .arg(QString::fromStdString(debugger::to_string(arch)))
-            .arg(currentPath_).arg(static_cast<qulonglong>(maxBytes))
-            .arg(static_cast<qulonglong>(256));
+            .arg(section.virtual_address, 0, 16)
+            .arg(static_cast<qulonglong>(length))
+            .arg(static_cast<qulonglong>(instructions.size()));
         for (const auto& instruction : instructions) {
             result += QString("%1  %2  %3 %4\n")
-                .arg(static_cast<qulonglong>(instruction.address), 8, 16, QLatin1Char('0'))
+                .arg(instruction.address, 8, 16, QLatin1Char('0'))
                 .arg(QString::fromStdString(instruction.bytes))
                 .arg(QString::fromStdString(instruction.mnemonic))
                 .arg(QString::fromStdString(instruction.operands));
         }
         if (instructions.empty())
-            result += "Aucune instruction décodée. Vérifiez l'architecture sélectionnée et le début du fichier.";
+            result += "Aucune instruction décodée pour cette architecture.";
+        if (section.file_size > maxSectionBytes)
+            result += "\nAffichage limité aux 4 premiers Mio de la section.";
         output_->setPlainText(result);
         status_->setText(QString("%1 instruction(s) décodée(s)").arg(static_cast<qulonglong>(instructions.size())));
     } catch (const std::exception& e) {
-        QMessageBox::critical(this, "Disassembly failed", e.what());
+        QMessageBox::critical(this, "Désassemblage impossible", e.what());
     }
 }
