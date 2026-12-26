@@ -1,0 +1,65 @@
+name: Build upstream x64dbg engine
+
+on:
+  push:
+    branches:
+      - port/x64dbg-cross-platform
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  x64dbg-windows-x64:
+    name: Official x64dbg GUI and engine (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout DEBUGGER-stone and pinned x64dbg source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Verify pinned upstream source
+        shell: pwsh
+        run: |
+          $expected = "e77968e1d34efdda59ca50260a4d1dcfdfbca5fa"
+          $actual = (git -C vendor/x64dbg rev-parse HEAD).Trim()
+          Write-Host "x64dbg source commit: $actual"
+          if ($actual -ne $expected) {
+            throw "Unexpected x64dbg source revision. Expected $expected."
+          }
+
+      - name: Set up Visual Studio x64 toolchain
+        uses: TheMrMilchmann/setup-msvc-dev@79dac248aac9d0059f86eae9d8b5bfab4e95e97c
+        with:
+          arch: x64
+
+      - name: Configure official x64dbg project
+        shell: pwsh
+        run: |
+          cmake -S vendor/x64dbg -B build-x64dbg -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_UNITY_BUILD=ON -DCMAKE_UNITY_BUILD_BATCH_SIZE=6 -DX64DBG_RELEASE=OFF
+
+      - name: Compile official x64dbg GUI and engine
+        run: cmake --build build-x64dbg --parallel
+
+      - name: Verify x64dbg executable was produced
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path vendor/x64dbg -Filter x64dbg.exe -File -Recurse |
+            Where-Object { $_.FullName -match '[\\/]bin[\\/]' } |
+            Select-Object -First 1
+          if (-not $exe) {
+            Get-ChildItem vendor/x64dbg -Filter x64dbg.exe -File -Recurse |
+              Select-Object -ExpandProperty FullName
+            throw "The upstream build did not produce x64dbg.exe in its bin output."
+          }
+          Write-Host "Built executable: $($exe.FullName)"
+
+      - name: Upload native x64dbg build
+        uses: actions/upload-artifact@v4
+        with:
+          name: x64dbg-upstream-windows-x64
+          path: vendor/x64dbg/bin/
+          if-no-files-found: error
+          retention-days: 14
