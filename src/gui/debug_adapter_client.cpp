@@ -173,14 +173,16 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
             emit outputLine(QStringLiteral("Adaptateur LLDB-DAP initialisé."));
             if (remoteAttach_) {
                 const QString command = QStringLiteral("gdb-remote %1:%2").arg(remoteHost_).arg(remotePort_);
-                sendRequest(QStringLiteral("attach"), {
+                QJsonObject attachArguments{
                     {QStringLiteral("name"), QStringLiteral("Android remote target")},
                     {QStringLiteral("request"), QStringLiteral("attach")},
-                    {QStringLiteral("program"), executablePath_},
                     {QStringLiteral("attachCommands"), QJsonArray{command}},
                     {QStringLiteral("stopOnEntry"), false},
                     {QStringLiteral("commandEscapePrefix"), QStringLiteral("`")}
-                });
+                };
+                if (!executablePath_.isEmpty())
+                    attachArguments.insert(QStringLiteral("program"), executablePath_);
+                sendRequest(QStringLiteral("attach"), attachArguments);
             } else {
                 sendRequest(QStringLiteral("launch"), {
                     {QStringLiteral("program"), executablePath_},
