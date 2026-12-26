@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -88,23 +89,41 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
         bool portOk = false;
         const int port = QInputDialog::getInt(this, "Port ADB", "Port local / distant :", 5039, 1024, 65535, 1, &portOk);
         if (!portOk) return;
-        const QString script = QFileDialog::getOpenFileName(this, "Sélectionner android-lldb-attach.sh", QString(),
-            "Script shell (*.sh)");
-        if (script.isEmpty()) return;
+        const QString ndk = QFileDialog::getExistingDirectory(this, "Sélectionner le dossier racine du NDK Android");
+        if (ndk.isEmpty()) return;
+        const QString serial = QInputDialog::getText(this, "Appareil ADB", "Identifiant adb devices (laisser vide si un seul appareil) :").trimmed();
+        bool bashOk = false;
         const QString bash = QInputDialog::getText(this, "Bash", "Commande Bash (bash ou chemin vers bash.exe) :",
-            QLineEdit::Normal, "bash").trimmed();
-        if (bash.isEmpty()) return;
-        const int result = QProcess::execute(bash, QStringList{script, package, pid, QString::number(port)});
-        if (result != 0) {
-            QMessageBox::critical(this, "Connexion Android impossible",
-                QString("Le démarrage ADB/LLDB a échoué (code %1). Vérifiez adb, le NDK et les droits run-as.").arg(result));
-            return;
-        }
-        const QString adapter = QInputDialog::getText(this, "LLDB-DAP", "Chemin ou commande lldb-dap :",
+            QLineEdit::Normal, "bash", &bashOk).trimmed();
+        if (!bashOk || bash.isEmpty()) return;
+        const QString adapter = QInputDialog::getText(this, "LLDB-DAP", "Chemin ou commande lldb-dap de l'ordinateur :",
             QLineEdit::Normal, "lldb-dap").trimmed();
         if (adapter.isEmpty()) return;
+
+        QProcess helper;
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert("ANDROID_NDK_HOME", QDir::toNativeSeparators(ndk));
+        if (!serial.isEmpty()) environment.insert("ANDROID_SERIAL", serial);
+        helper.setProcessEnvironment(environment);
+        helper.setProcessChannelMode(QProcess::MergedChannels);
+        helper.start(bash, QStringList{script, package, pid, QString::number(port)});
+        if (!helper.waitForStarted(5000) || !helper.waitForFinished(30000)) {
+            helper.kill();
+            helper.waitForFinished(3000);
+            QMessageBox::critical(this, "Connexion Android impossible",
+                "Le script ADB/LLDB n'a pas terminé dans le délai prévu. Vérifiez Bash, adb, le NDK et l'autorisation USB.");
+            return;
+        }
+        const QString helperOutput = QString::fromUtf8(helper.readAll()).trimmed();
+        output_->appendPlainText(helperOutput);
+        if (helper.exitStatus() != QProcess::NormalExit || helper.exitCode() != 0) {
+            QMessageBox::critical(this, "Connexion Android impossible",
+                QString("Le démarrage ADB/LLDB a échoué (code %1).\n%2").arg(helper.exitCode()).arg(helperOutput));
+            return;
+        }
         if (!debugAdapter_->startRemote(adapter, "127.0.0.1", static_cast<quint16>(port)))
-            QMessageBox::critical(this, "Connexion LLDB impossible", "LLDB-DAP n'a pas pu démarrer la session distante.");
+            QMessageBox::critical(this, "Connexion LLDB impossible",
+                "LLDB-DAP n'a pas pu démarrer la session distante. Vérifiez que lldb-dap de l'ordinateur est installé.");
     });
     auto* lldbLaunchAction = debugMenu->addAction("Démarrer un programme avec LLDB-DAP...");
     connect(lldbLaunchAction, &QAction::triggered, this, [this] {
