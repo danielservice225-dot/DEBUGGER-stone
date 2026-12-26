@@ -45,7 +45,7 @@ FEATURES = [
     ("analysis", "Analyse statique / annotations", "src", [r'BinaryAnalyzer|analyzeBinary|analysis']),
     ("conditional_breakpoints", "Points d'arrêt conditionnels", "src/gui/debug_adapter_client.cpp", [r'condition|hitCondition']),
     ("source_breakpoints", "Points d'arrêt source", "src/gui/debug_adapter_client.cpp", [r'toggleSourceBreakpoint|setBreakpoints']),
-    ("hardware_watchpoints", "Watchpoints matériels", "src/gui/debug_adapter_client.cpp", [r'dataBreakpointInfo|setDataBreakpoints']),
+    ("hardware_watchpoints", "Watchpoints de données (matériels selon LLDB/cible)", "src/gui/debug_adapter_client.cpp", [r'dataBreakpointInfo|setDataBreakpoints']),
     ("trace", "Traçage flexible et collecte de données", "src", [r'trace session|trace event|trace data']),
     ("control_flow_graph", "Graphe de flot de contrôle", "src", [r'control.?flow graph|CFG']),
     ("jump_sidebar", "Barre latérale des sauts", "src/gui", [r'jump arrows|jump target']),
@@ -58,7 +58,7 @@ FEATURES = [
 ]
 
 TESTS = {
-    "register_edit": ("tests/lldb_dap_smoke.py", [r'register write', r'registerVerify']),
+    "register_edit": ("tests/lldb_dap_smoke.py", [r'register write', r'read-back mismatch']),
     "memory_write": ("tests/lldb_dap_smoke.py", [r'writeMemory', r'readback mismatch']),
     "source_breakpoints": ("tests/lldb_dap_smoke.py", [r'setBreakpoints', r'verified']),
     "hardware_watchpoints": ("tests/lldb_dap_smoke.py", [r"dataBreakpointInfo", r"setDataBreakpoints", r"event", r"stopped"]),
