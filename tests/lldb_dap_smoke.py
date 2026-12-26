@@ -90,7 +90,7 @@ try:
     }))
     launch_id = send("launch", {
         "program": program, "cwd": os.path.dirname(program),
-        "args": [], "stopOnEntry": True
+        "args": [], "stopOnEntry": True, "commandEscapePrefix": "`"
     })
     response(launch_id)
     event("initialized")
@@ -118,8 +118,8 @@ try:
     original_text = register["value"].split()[0]
     original_value = int(original_text, 0)
     changed_text = hex(original_value ^ 1)
-    response(send("setExpression", {
-        "expression": "$" + register_name, "value": changed_text,
+    response(send("evaluate", {
+        "expression": "`register write " + register_name + " " + changed_text + "`",
         "frameId": frame["id"], "context": "repl"
     }))
     changed = response(send("evaluate", {
@@ -127,8 +127,8 @@ try:
     })).get("result", "")
     if numeric_value(changed) != int(changed_text, 0):
         raise RuntimeError("Register write read-back mismatch: " + repr((changed_text, changed)))
-    response(send("setExpression", {
-        "expression": "$" + register_name, "value": original_text,
+    response(send("evaluate", {
+        "expression": "`register write " + register_name + " " + original_text + "`",
         "frameId": frame["id"], "context": "repl"
     }))
     restored = response(send("evaluate", {
