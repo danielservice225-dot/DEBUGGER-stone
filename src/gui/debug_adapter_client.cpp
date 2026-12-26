@@ -38,6 +38,7 @@ bool DebugAdapterClient::start(const QString& adapterPath, const QString& execut
     sequence_ = 1;
     activeThreadId_ = 0;
     activeFrameId_ = 0;
+    registerScopeReference_ = 0;
     initializedEvent_ = false;
     launchResponse_ = false;
     process_.setProcessChannelMode(QProcess::SeparateChannels);
@@ -232,6 +233,7 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
         if (launchResponse_) sendRequest(QStringLiteral("configurationDone"));
     } else if (event == QStringLiteral("stopped")) {
         activeFrameId_ = 0;
+        registerScopeReference_ = 0;
         emit stateChanged(QStringLiteral("En pause"));
         emit outputLine(QStringLiteral("Arrêt : %1").arg(body.value(QStringLiteral("reason")).toString()));
         requestThreads();

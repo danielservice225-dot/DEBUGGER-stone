@@ -83,3 +83,13 @@ The desktop Qt interface now creates dockable CPU-register, process-memory and s
 - Register refresh is available from the Debugging menu; the first stopped event requests the selected frame's register scope.
 
 This is an initial live-panel integration, not yet a verified x64dbg-equivalent debugger. Runtime behavior depends on LLDB-DAP capabilities and must be validated against a real owned test program. Thread selection, register editing, memory writing, disassembly from live process memory, conditional/hardware breakpoints and a full breakpoint list remain unimplemented.
+
+
+### LLDB-DAP: memory editing, register editing and watchpoints
+
+The desktop LLDB-DAP client now sends real DAP requests for:
+- Memory writes using `writeMemory`, with a 1–4096 byte limit, explicit user confirmation in the UI, and a read-back after a successful response.
+- Register edits using `setVariable` against the LLDB-DAP Registers scope. The adapter may reject individual registers; errors are shown rather than treating the edit as successful.
+- Hardware-style data watchpoints through `dataBreakpointInfo` and `setDataBreakpoints`, only when the adapter advertises `supportsDataBreakpoints`. Availability and actual hardware implementation depend on LLDB and the host architecture.
+
+A Linux CI integration job now builds a small debug-symbol demonstration program and exercises LLDB-DAP launch, stop, threads, stack, register enumeration, a verified source breakpoint, memory read, memory write and read-back. This test must pass before claiming those paths are validated. It does not validate every CPU register edit or hardware watchpoint on all platforms.
