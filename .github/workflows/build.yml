@@ -101,6 +101,13 @@ jobs:
           path: DEBUGGER-stone-Linux-x86_64.AppImage
           if-no-files-found: error
           retention-days: 14
+      - name: Upload portable Linux ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: debugger-stone-linux-x64-portable-zip
+          path: DEBUGGER-stone-Linux-x64.zip
+          if-no-files-found: error
+          retention-days: 14
 
   macos-gui-package:
     name: macOS - Qt GUI and DMG distribution
