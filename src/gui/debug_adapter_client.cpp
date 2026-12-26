@@ -232,7 +232,7 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
                     {QStringLiteral("command"), QStringLiteral("readMemory")},
                     {QStringLiteral("arguments"), verifyArgs}};
                 const QByteArray verifyPayload = QJsonDocument(verifyRequest).toJson(QJsonDocument::Compact);
-                process_.write("Content-Length: " + QByteArray::number(verifyPayload.size()) + "\\r\\n\\r\\n" + verifyPayload);
+                process_.write("Content-Length: " + QByteArray::number(verifyPayload.size()) + "\r\n\r\n" + verifyPayload);
                 pendingRequests_.insert(verifyId, QStringLiteral("verifyMemoryWrite:%1").arg(address));
                 memoryWriteExpected_.insert(verifyId, expectedBytes);
                 memoryWriteVerifyAddresses_.insert(verifyId, address);
