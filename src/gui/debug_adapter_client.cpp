@@ -50,7 +50,7 @@ bool DebugAdapterClient::start(const QString& adapterPath, const QString& execut
         emit outputLine(QStringLiteral("Exécutable cible introuvable."));
         return false;
     }
-    executablePath_ = executablePath.isEmpty() ? QString() : QFileInfo(executablePath).absoluteFilePath();
+    if (!remoteAttach_) executablePath_ = QFileInfo(executablePath).absoluteFilePath();
     inputBuffer_.clear();
     pendingRequests_.clear();
     sequence_ = 1;
