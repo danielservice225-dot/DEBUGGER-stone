@@ -38,6 +38,7 @@ bool DebugAdapterClient::start(const QString& adapterPath, const QString& execut
     sequence_ = 1;
     activeThreadId_ = 0;
     activeFrameId_ = 0;
+    activeInstructionPointer_.clear();
     registerScopeReference_ = 0;
     dataBreakpoints_ = QJsonArray{};
     initializedEvent_ = false;
@@ -166,6 +167,14 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
                                     .value(QStringLiteral("modules")).toArray());
             return;
         }
+        if (command == QStringLiteral("disassemble")) {
+            const QJsonArray instructions = message.value(QStringLiteral("body")).toObject()
+                                                .value(QStringLiteral("instructions")).toArray();
+            emit liveDisassemblyUpdated(instructions);
+            emit outputLine(QStringLiteral("Désassemblage du processus : %1 instruction(s) retournée(s) par LLDB-DAP.")
+                                .arg(instructions.size()));
+            return;
+        }
         if (command == QStringLiteral("threads")) {
             const QJsonArray threads = message.value(QStringLiteral("body")).toObject()
                                            .value(QStringLiteral("threads")).toArray();
@@ -184,7 +193,10 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
             emit outputLine(QStringLiteral("Pile d'appels : %1 frame(s)").arg(frames.size()));
             for (const auto& value : frames) {
                 const auto frame = value.toObject();
-                if (activeFrameId_ == 0) activeFrameId_ = frame.value(QStringLiteral("id")).toInt();
+                if (activeFrameId_ == 0) {
+                    activeFrameId_ = frame.value(QStringLiteral("id")).toInt();
+                    activeInstructionPointer_ = frame.value(QStringLiteral("instructionPointerReference")).toString();
+                }
                 const auto source = frame.value(QStringLiteral("source")).toObject();
                 emit outputLine(QStringLiteral("#%1 0x%2 %3 — %4:%5")
                     .arg(frame.value(QStringLiteral("id")).toInt())
@@ -342,6 +354,7 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
         if (launchResponse_) sendRequest(QStringLiteral("configurationDone"));
     } else if (event == QStringLiteral("stopped")) {
         activeFrameId_ = 0;
+        activeInstructionPointer_.clear();
         registerScopeReference_ = 0;
         emit stateChanged(QStringLiteral("En pause"));
         emit outputLine(QStringLiteral("Arrêt : %1").arg(body.value(QStringLiteral("reason")).toString()));
@@ -375,6 +388,24 @@ void DebugAdapterClient::requestModules() {
     sendRequest(QStringLiteral("modules"), {
         {QStringLiteral("startModule"), 0},
         {QStringLiteral("moduleCount"), 10000}
+    });
+}
+
+void DebugAdapterClient::requestLiveDisassembly() {
+    if (!activeFrameId_ || activeInstructionPointer_.isEmpty()) {
+        emit outputLine(QStringLiteral("Désassemblage direct impossible : aucun frame arrêté avec adresse d'instruction."));
+        emit liveDisassemblyUpdated({});
+        return;
+    }
+    if (!adapterCapabilities_.value(QStringLiteral("supportsDisassembleRequest")).toBool()) {
+        emit outputLine(QStringLiteral("LLDB-DAP ne déclare pas supportsDisassembleRequest : désassemblage direct indisponible."));
+        emit liveDisassemblyUpdated({});
+        return;
+    }
+    sendRequest(QStringLiteral("disassemble"), {
+        {QStringLiteral("memoryReference"), activeInstructionPointer_},
+        {QStringLiteral("instructionCount"), 96},
+        {QStringLiteral("resolveSymbols"), true}
     });
 }
 
