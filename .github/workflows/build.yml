@@ -60,13 +60,15 @@ jobs:
       - name: Prepare Linux AppDir
         shell: bash
         run: |
-          mkdir -p AppDir/usr/bin AppDir/usr/share/applications
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps
           cp build/debugger-gui AppDir/usr/bin/debugger-gui
+          cp assets/debugger-stone.svg AppDir/usr/share/icons/hicolor/scalable/apps/debugger-stone.svg
           cat > AppDir/usr/share/applications/debugger-stone.desktop <<'EOF'
           [Desktop Entry]
           Type=Application
           Name=DEBUGGER-stone
           Exec=debugger-gui
+          Icon=debugger-stone
           Categories=Development;Debugger;
           Terminal=false
           EOF
