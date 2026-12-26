@@ -132,12 +132,12 @@ jobs:
         if: needs.x64dbg-windows-x64.result == 'success'
         shell: pwsh
         run: |
-          $exe = Join-Path $env:GITHUB_WORKSPACE "package-windows/tools/x64dbg/x64dbg.exe"
-          if (-not (Test-Path $exe)) {
+          $exe = Get-ChildItem -Path "package-windows/tools/x64dbg" -Filter "x64dbg.exe" -File -Recurse | Select-Object -First 1
+          if (-not $exe) {
             Get-ChildItem package-windows/tools/x64dbg -Recurse -File | Select-Object -ExpandProperty FullName
             throw "The official x64dbg executable is missing from the package."
           }
-          Write-Host "Bundled x64dbg: $exe"
+          Write-Host "Bundled x64dbg: $($exe.FullName)"
       - name: Create Windows installer
         shell: pwsh
         run: |

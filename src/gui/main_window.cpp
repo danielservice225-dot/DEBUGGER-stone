@@ -243,7 +243,7 @@ void MainWindow::disassembleFile() {
 void MainWindow::launchNativeDebugger() {
 #ifdef Q_OS_WIN
     const QString appDirectory = QCoreApplication::applicationDirPath();
-    const QString debuggerPath = QDir(appDirectory).filePath("tools/x64dbg/x64dbg.exe");
+    const QString debuggerPath = QDir(appDirectory).filePath("tools/x64dbg/x64/x64dbg.exe");
     if (!QFileInfo::exists(debuggerPath)) {
         QMessageBox::warning(this, "x64dbg indisponible",
             "Le moteur officiel x64dbg n'est pas présent dans cette installation. "
