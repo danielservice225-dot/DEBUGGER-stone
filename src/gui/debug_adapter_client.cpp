@@ -40,6 +40,7 @@ bool DebugAdapterClient::start(const QString& adapterPath, const QString& execut
         emit outputLine(QStringLiteral("Une session de débogage est déjà active."));
         return false;
     }
+    if (!executablePath.isEmpty()) remoteAttach_ = false;
     if (!remoteAttach_ && (executablePath.isEmpty() || !QFileInfo::exists(executablePath) || !QFileInfo(executablePath).isFile())) {
         emit outputLine(QStringLiteral("Exécutable cible introuvable."));
         return false;
