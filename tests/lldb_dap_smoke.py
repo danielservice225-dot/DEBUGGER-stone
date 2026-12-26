@@ -1,118 +1,206 @@
-import base64,json,os,re,subprocess,sys,time,select
-adapter,program,source=sys.argv[1],os.path.abspath(sys.argv[2]),os.path.abspath(sys.argv[3])
-p=subprocess.Popen([adapter],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0)
-seq=1; q=[]
-def send(cmd,args=None):
- global seq
- n=seq;seq+=1;b=json.dumps({'seq':n,'type':'request','command':cmd,'arguments':args or {}}).encode();p.stdin.write(b'Content-Length: '+str(len(b)).encode()+b'\r\n\r\n'+b);p.stdin.flush();return n
-def readn(n):
- d=b''
- while len(d)<n:
-  x=p.stdout.read(n-len(d))
-  if not x: raise RuntimeError('LLDB-DAP closed')
-  d+=x
- return d
-def recv(t=20):
- if not select.select([p.stdout],[],[],t)[0]: raise RuntimeError('DAP timeout')
- h={}
- while 1:
-  l=p.stdout.readline()
-  if l in (b'\r\n',b'\n'): break
-  k,v=l.decode().split(':',1);h[k.lower()]=v.strip()
- return json.loads(readn(int(h['content-length'])))
-def response(n):
- end=time.time()+25
- while time.time()<end:
-  m=recv(max(.1,end-time.time()))
-  if m.get('type')=='response' and m.get('request_seq')==n:
-   if not m.get('success'): raise RuntimeError('DAP failure: '+json.dumps(m,sort_keys=True)+'; stderr='+p.stderr.read1(4096).decode(errors='replace'))
-   return m.get('body',{})
-  q.append(m)
- raise RuntimeError('Missing response '+str(n))
-def event(name,pred=lambda b:True):
- end=time.time()+25
- while time.time()<end:
-  for i,m in enumerate(q):
-   if m.get('type')=='event' and m.get('event')==name and pred(m.get('body',{})): return q.pop(i)['body']
-  m=recv(max(.1,end-time.time()))
-  if m.get('type')=='event' and m.get('event')==name and pred(m.get('body',{})): return m.get('body',{})
-  q.append(m)
- raise RuntimeError('Missing event '+name)
+import base64
+import json
+import os
+import re
+import select
+import subprocess
+import sys
+import time
+
+adapter, program, source = sys.argv[1], os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
+proc = subprocess.Popen([adapter], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE, bufsize=0)
+sequence = 1
+queued = []
+
+def send(command, arguments=None):
+    global sequence
+    request_id = sequence
+    sequence += 1
+    payload = json.dumps({
+        "seq": request_id, "type": "request", "command": command,
+        "arguments": arguments or {}
+    }).encode()
+    proc.stdin.write(b"Content-Length: " + str(len(payload)).encode() + b"\r\n\r\n" + payload)
+    proc.stdin.flush()
+    return request_id
+
+def receive(timeout=20):
+    if not select.select([proc.stdout], [], [], timeout)[0]:
+        raise RuntimeError("Timeout waiting for LLDB-DAP message")
+    header = bytearray()
+    while not header.endswith(b"\r\n\r\n"):
+        byte = proc.stdout.read(1)
+        if not byte:
+            raise RuntimeError("LLDB-DAP closed stdout")
+        header.extend(byte)
+    match = re.search(rb"Content-Length:\\s*(\\d+)", header, re.I)
+    if not match:
+        raise RuntimeError("Invalid DAP header: " + repr(bytes(header)))
+    remaining = int(match.group(1))
+    body = bytearray()
+    while len(body) < remaining:
+        chunk = proc.stdout.read(remaining - len(body))
+        if not chunk:
+            raise RuntimeError("LLDB-DAP closed in message body")
+        body.extend(chunk)
+    return json.loads(body)
+
+def response(request_id, timeout=25):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        message = receive(max(0.1, deadline - time.time()))
+        if message.get("type") == "response" and message.get("request_seq") == request_id:
+            if not message.get("success"):
+                raise RuntimeError("DAP request failed: " + json.dumps(message, sort_keys=True))
+            return message.get("body", {})
+        queued.append(message)
+    raise RuntimeError("Missing response for request " + str(request_id))
+
+def event(name, predicate=lambda body: True, timeout=25):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for index, message in enumerate(queued):
+            if (message.get("type") == "event" and message.get("event") == name
+                    and predicate(message.get("body", {}))):
+                return queued.pop(index).get("body", {})
+        message = receive(max(0.1, deadline - time.time()))
+        if (message.get("type") == "event" and message.get("event") == name
+                and predicate(message.get("body", {}))):
+            return message.get("body", {})
+        queued.append(message)
+    raise RuntimeError("Missing event " + name)
+
+def numeric_value(text):
+    match = re.search(r"0x[0-9a-fA-F]+|\\b[0-9]+\\b", text)
+    if not match:
+        raise RuntimeError("Cannot parse numeric register value: " + repr(text))
+    return int(match.group(0), 0)
+
 try:
- caps=response(send('initialize',{'clientID':'DEBUGGER-stone-ci','adapterID':'lldb','linesStartAt1':True,'columnsStartAt1':True,'pathFormat':'path','supportsVariableType':True}))
- response(send('launch',{'program':program,'cwd':os.path.dirname(program),'args':[],'stopOnEntry':True}));event('initialized');response(send('configurationDone'));event('stopped')
- tid=response(send('threads'))['threads'][0]['id'];frame=response(send('stackTrace',{'threadId':tid,'startFrame':0,'levels':24}))['stackFrames'][0]
- scopes=response(send('scopes',{'frameId':frame['id']}))['scopes'];rs=next((s for s in scopes if 'register' in s.get('name','').lower()),None)
- if not rs: raise RuntimeError('No Registers scope: '+repr([s.get('name') for s in scopes]))
- regs=response(send('variables',{'variablesReference':rs['variablesReference']}))['variables']
- if not regs: raise RuntimeError('Empty Registers scope')
- reg=next((v for v in regs if v.get('name','').lower() in ('rax','eax')),None)
- if not reg: raise RuntimeError('No writable x86 general-purpose register found: '+repr([v.get('name') for v in regs]))
- regname=reg['name'];regvalue=reg['value'].split()[0]
- setreg=response(send('setExpression',{'expression':'
- if not bp.get('breakpoints') or not bp['breakpoints'][0].get('verified'): raise RuntimeError('Breakpoint not verified: '+repr(bp))
- response(send('continue',{'threadId':tid}));event('stopped',lambda b:b.get('reason')=='breakpoint')
- tid=response(send('threads'))['threads'][0]['id'];frame=response(send('stackTrace',{'threadId':tid,'startFrame':0,'levels':8}))['stackFrames'][0]
- ev=response(send('evaluate',{'expression':'&watched_value','frameId':frame['id'],'context':'repl'}));m=re.search(r'0x[0-9a-fA-F]+',ev.get('result',''))
- if not m: raise RuntimeError('Cannot resolve watched_value: '+ev.get('result',''))
- addr=m.group(0);before=response(send('readMemory',{'memoryReference':addr,'count':4}));base64.b64decode(before['data'])
- new=(99).to_bytes(4,sys.byteorder,signed=True);w=response(send('writeMemory',{'memoryReference':addr,'data':base64.b64encode(new).decode(),'allowPartial':False}))
- if w.get('bytesWritten',0)!=4: raise RuntimeError('writeMemory not confirmed: '+repr(w))
- after=response(send('readMemory',{'memoryReference':addr,'count':4}))
- if base64.b64decode(after['data'])!=new: raise RuntimeError('writeMemory readback mismatch')
- info=response(send('dataBreakpointInfo',{'name':addr,'frameId':frame['id'],'bytes':1,'asAddress':True}))
- if not info.get('dataId'): raise RuntimeError('LLDB did not provide dataId for address watchpoint: '+repr(info))
- if 'write' not in info.get('accessTypes',[]): raise RuntimeError('LLDB does not allow write watchpoints here: '+repr(info))
- # Remove the source breakpoint so the next stop must be caused by the data watchpoint.
- response(send('setBreakpoints',{'source':{'path':source},'breakpoints':[],'sourceModified':False}))
- watch=response(send('setDataBreakpoints',{'breakpoints':[{'dataId':info['dataId'],'accessType':'write'}]}))
- points=watch.get('breakpoints',[])
- if len(points)!=1 or not points[0].get('verified'): raise RuntimeError('LLDB did not verify the watchpoint: '+repr(watch))
- response(send('continue',{'threadId':tid}))
- stop=event('stopped',lambda b:'data' in b.get('reason','').lower())
- print('PASS LLDB-DAP: launch, stop, threads, stack, register write/read-back, source breakpoint, memory read/write/read-back, verified data watchpoint stop')
- print('Watchpoint stop reason: '+stop.get('reason','unknown'))
- print(json.dumps(caps,sort_keys=True))
+    capabilities = response(send("initialize", {
+        "clientID": "DEBUGGER-stone-ci",
+        "clientName": "DEBUGGER-stone CI",
+        "adapterID": "lldb",
+        "linesStartAt1": True,
+        "columnsStartAt1": True,
+        "pathFormat": "path",
+        "locale": "en-US",
+        "supportsVariableType": True
+    }))
+    launch_id = send("launch", {
+        "program": program, "cwd": os.path.dirname(program),
+        "args": [], "stopOnEntry": True
+    })
+    response(launch_id)
+    event("initialized")
+    response(send("configurationDone"))
+    event("stopped")
+
+    thread_id = response(send("threads"))["threads"][0]["id"]
+    frame = response(send("stackTrace", {
+        "threadId": thread_id, "startFrame": 0, "levels": 24
+    }))["stackFrames"][0]
+    scopes = response(send("scopes", {"frameId": frame["id"]}))["scopes"]
+    registers_scope = next(
+        (scope for scope in scopes if "register" in scope.get("name", "").lower()), None
+    )
+    if not registers_scope:
+        raise RuntimeError("No Registers scope: " + repr([s.get("name") for s in scopes]))
+    registers = response(send("variables", {
+        "variablesReference": registers_scope["variablesReference"]
+    }))["variables"]
+    register = next((item for item in registers if item.get("name", "").lower() == "rax"), None)
+    if not register:
+        raise RuntimeError("No RAX register in LLDB scope: " + repr([v.get("name") for v in registers]))
+
+    register_name = register["name"]
+    original_text = register["value"].split()[0]
+    original_value = int(original_text, 0)
+    changed_text = hex(original_value ^ 1)
+    response(send("setExpression", {
+        "expression": "$" + register_name, "value": changed_text,
+        "frameId": frame["id"], "context": "repl"
+    }))
+    changed = response(send("evaluate", {
+        "expression": "$" + register_name, "frameId": frame["id"], "context": "repl"
+    })).get("result", "")
+    if numeric_value(changed) != int(changed_text, 0):
+        raise RuntimeError("Register write read-back mismatch: " + repr((changed_text, changed)))
+    response(send("setExpression", {
+        "expression": "$" + register_name, "value": original_text,
+        "frameId": frame["id"], "context": "repl"
+    }))
+    restored = response(send("evaluate", {
+        "expression": "$" + register_name, "frameId": frame["id"], "context": "repl"
+    })).get("result", "")
+    if numeric_value(restored) != original_value:
+        raise RuntimeError("Register restore read-back mismatch: " + repr((original_text, restored)))
+
+    source_breakpoint = response(send("setBreakpoints", {
+        "source": {"path": source}, "breakpoints": [{"line": 5}],
+        "sourceModified": False
+    }))
+    if not source_breakpoint.get("breakpoints") or not source_breakpoint["breakpoints"][0].get("verified"):
+        raise RuntimeError("Source breakpoint not verified: " + repr(source_breakpoint))
+    response(send("continue", {"threadId": thread_id}))
+    event("stopped", lambda body: body.get("reason") == "breakpoint")
+
+    thread_id = response(send("threads"))["threads"][0]["id"]
+    frame = response(send("stackTrace", {
+        "threadId": thread_id, "startFrame": 0, "levels": 8
+    }))["stackFrames"][0]
+    address_result = response(send("evaluate", {
+        "expression": "&watched_value", "frameId": frame["id"], "context": "repl"
+    })).get("result", "")
+    address_match = re.search(r"0x[0-9a-fA-F]+", address_result)
+    if not address_match:
+        raise RuntimeError("Cannot resolve watched_value address: " + address_result)
+    address = address_match.group(0)
+
+    before = response(send("readMemory", {"memoryReference": address, "count": 4}))
+    base64.b64decode(before["data"])
+    replacement = (99).to_bytes(4, sys.byteorder, signed=True)
+    write_result = response(send("writeMemory", {
+        "memoryReference": address, "data": base64.b64encode(replacement).decode(),
+        "allowPartial": False
+    }))
+    if write_result.get("bytesWritten", 0) != 4:
+        raise RuntimeError("writeMemory not confirmed: " + repr(write_result))
+    after = response(send("readMemory", {"memoryReference": address, "count": 4}))
+    if base64.b64decode(after["data"]) != replacement:
+        raise RuntimeError("Memory write read-back mismatch")
+
+    info = response(send("dataBreakpointInfo", {
+        "name": address, "frameId": frame["id"], "bytes": 1, "asAddress": True
+    }))
+    if not info.get("dataId") or "write" not in info.get("accessTypes", []):
+        raise RuntimeError("LLDB did not offer a write watchpoint: " + repr(info))
+
+    response(send("setBreakpoints", {
+        "source": {"path": source}, "breakpoints": [], "sourceModified": False
+    }))
+    watchpoint = response(send("setDataBreakpoints", {
+        "breakpoints": [{"dataId": info["dataId"], "accessType": "write"}]
+    }))
+    points = watchpoint.get("breakpoints", [])
+    if len(points) != 1 or not points[0].get("verified"):
+        raise RuntimeError("LLDB did not verify the data watchpoint: " + repr(watchpoint))
+
+    response(send("continue", {"threadId": thread_id}))
+    stopped = event("stopped", lambda body: "data" in body.get("reason", "").lower())
+    print("PASS: LLDB-DAP real process; register changed/restored and read back; "
+          "source breakpoint verified; memory read/write/read-back; "
+          "data watchpoint verified and caused a process stop.")
+    print("Watchpoint stop reason: " + stopped.get("reason", "unknown"))
+    print("Capabilities: " + json.dumps(capabilities, sort_keys=True))
 finally:
- try: send('disconnect',{'terminateDebuggee':True,'restart':False})
- except Exception: pass
- try: p.terminate();p.wait(timeout=3)
- except Exception: p.kill()
-+regname,'value':regvalue,'frameId':frame['id'],'context':'repl'}))
- if not setreg.get('result'): raise RuntimeError('setExpression did not return a register value: '+repr(setreg))
- reread=response(send('evaluate',{'expression':'
- if not bp.get('breakpoints') or not bp['breakpoints'][0].get('verified'): raise RuntimeError('Breakpoint not verified: '+repr(bp))
- response(send('continue',{'threadId':tid}));event('stopped',lambda b:b.get('reason')=='breakpoint')
- tid=response(send('threads'))['threads'][0]['id'];frame=response(send('stackTrace',{'threadId':tid,'startFrame':0,'levels':8}))['stackFrames'][0]
- ev=response(send('evaluate',{'expression':'&watched_value','frameId':frame['id'],'context':'repl'}));m=re.search(r'0x[0-9a-fA-F]+',ev.get('result',''))
- if not m: raise RuntimeError('Cannot resolve watched_value: '+ev.get('result',''))
- addr=m.group(0);before=response(send('readMemory',{'memoryReference':addr,'count':4}));base64.b64decode(before['data'])
- new=(99).to_bytes(4,sys.byteorder,signed=True);w=response(send('writeMemory',{'memoryReference':addr,'data':base64.b64encode(new).decode(),'allowPartial':False}))
- if w.get('bytesWritten',0)!=4: raise RuntimeError('writeMemory not confirmed: '+repr(w))
- after=response(send('readMemory',{'memoryReference':addr,'count':4}))
- if base64.b64decode(after['data'])!=new: raise RuntimeError('writeMemory readback mismatch')
- print('PASS LLDB-DAP: launch, stop, threads, stack, registers, source breakpoint, read/write memory');print(json.dumps(caps,sort_keys=True))
-finally:
- try: send('disconnect',{'terminateDebuggee':True,'restart':False})
- except Exception: pass
- try: p.terminate();p.wait(timeout=3)
- except Exception: p.kill()
-+regname,'frameId':frame['id'],'context':'repl'}))
- if reread.get('result','').split()[0].lower()!=regvalue.lower(): raise RuntimeError('Register write read-back mismatch: '+repr((regvalue,reread)))
- bp=response(send('setBreakpoints',{'source':{'path':source},'breakpoints':[{'line':5}],'sourceModified':False}))
- if not bp.get('breakpoints') or not bp['breakpoints'][0].get('verified'): raise RuntimeError('Breakpoint not verified: '+repr(bp))
- response(send('continue',{'threadId':tid}));event('stopped',lambda b:b.get('reason')=='breakpoint')
- tid=response(send('threads'))['threads'][0]['id'];frame=response(send('stackTrace',{'threadId':tid,'startFrame':0,'levels':8}))['stackFrames'][0]
- ev=response(send('evaluate',{'expression':'&watched_value','frameId':frame['id'],'context':'repl'}));m=re.search(r'0x[0-9a-fA-F]+',ev.get('result',''))
- if not m: raise RuntimeError('Cannot resolve watched_value: '+ev.get('result',''))
- addr=m.group(0);before=response(send('readMemory',{'memoryReference':addr,'count':4}));base64.b64decode(before['data'])
- new=(99).to_bytes(4,sys.byteorder,signed=True);w=response(send('writeMemory',{'memoryReference':addr,'data':base64.b64encode(new).decode(),'allowPartial':False}))
- if w.get('bytesWritten',0)!=4: raise RuntimeError('writeMemory not confirmed: '+repr(w))
- after=response(send('readMemory',{'memoryReference':addr,'count':4}))
- if base64.b64decode(after['data'])!=new: raise RuntimeError('writeMemory readback mismatch')
- print('PASS LLDB-DAP: launch, stop, threads, stack, registers, source breakpoint, read/write memory');print(json.dumps(caps,sort_keys=True))
-finally:
- try: send('disconnect',{'terminateDebuggee':True,'restart':False})
- except Exception: pass
- try: p.terminate();p.wait(timeout=3)
- except Exception: p.kill()
+    try:
+        send("disconnect", {"terminateDebuggee": True, "restart": False})
+    except Exception:
+        pass
+    try:
+        proc.terminate()
+        proc.wait(timeout=3)
+    except Exception:
+        proc.kill()
