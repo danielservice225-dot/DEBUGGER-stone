@@ -1,10 +1,10 @@
 #pragma once
 
 #include "debugger/binary_parser.hpp"
+#include <QMainWindow>
 #ifdef Q_OS_ANDROID
 #include "android_local_debugger.hpp"
 #endif
-#include <QMainWindow>
 #include <QString>
 #include <cstdint>
 #include <vector>
