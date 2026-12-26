@@ -1,7 +1,10 @@
 #pragma once
 
+#include "debugger/binary_parser.hpp"
 #include <QMainWindow>
 #include <QString>
+#include <cstdint>
+#include <vector>
 
 class QComboBox;
 class QPlainTextEdit;
@@ -18,6 +21,9 @@ private slots:
 private:
     QString currentPath_;
     QComboBox* architecture_;
+    QComboBox* sections_;
     QPlainTextEdit* output_;
     QLabel* status_;
+    std::vector<std::uint8_t> currentBytes_;
+    debugger::ParsedBinary parsed_;
 };
