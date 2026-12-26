@@ -23,6 +23,9 @@ public:
     void stop();
     void refreshRegisters();
     void readMemory(const QString& address, int count = 256);
+    void writeMemory(const QString& address, const QByteArray& bytes);
+    void setRegisterValue(const QString& name, const QString& value);
+    void addHardwareWatchpoint(const QString& address);
     void toggleSourceBreakpoint(const QString& sourcePath, int line);
 
 signals:
@@ -31,6 +34,8 @@ signals:
     void registersUpdated(const QJsonArray& registers);
     void memoryUpdated(const QString& address, const QByteArray& bytes, bool success);
     void breakpointUpdated(const QString& message);
+    void memoryWriteCompleted(const QString& address, bool success, const QString& message);
+    void registerWriteCompleted(const QString& name, bool success, const QString& message);
 
 private:
     void sendRequest(const QString& command, const QJsonObject& arguments = {});
@@ -47,6 +52,11 @@ private:
     int activeThreadId_{0};
     int activeFrameId_{0};
     QHash<int, QString> memoryRequests_;
+    QHash<int, QString> memoryWriteRequests_;
+    QHash<int, QString> registerWriteRequests_;
+    int registerScopeReference_{0};
+    QJsonObject adapterCapabilities_;
+    QJsonArray dataBreakpoints_;
     QHash<QString, QSet<int>> sourceBreakpoints_;
     QString executablePath_;
     QHash<int, QString> pendingRequests_;

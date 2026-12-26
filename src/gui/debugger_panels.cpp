@@ -17,11 +17,12 @@
 #include <QFileInfo>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QRegularExpression>
 #include <QJsonObject>
 #include <QJsonArray>
 
 DebuggerPanels::DebuggerPanels(DebugAdapterClient* client, QMainWindow* window)
-    : QObject(window), client_(client) {
+    : QObject(window), client_(client), window_(window) {
     auto makeDock = [window](const QString& title, Qt::DockWidgetArea area) {
         auto* dock = new QDockWidget(title, window);
         dock->setAllowedAreas(Qt::AllDockWidgetAreas);
@@ -40,9 +41,16 @@ DebuggerPanels::DebuggerPanels(DebugAdapterClient* client, QMainWindow* window)
     auto* memoryTools = new QHBoxLayout;
     memoryAddress_ = new QLineEdit("0x0", memoryPanel);
     auto* readButton = new QPushButton("Lire 256 octets", memoryPanel);
+    memoryWriteData_ = new QLineEdit(memoryPanel);
+    memoryWriteData_->setPlaceholderText("Hex à écrire : 90 90");
+    auto* writeButton = new QPushButton("Écrire", memoryPanel);
+    auto* watchButton = new QPushButton("Watchpoint", memoryPanel);
     memoryTools->addWidget(new QLabel("Adresse :", memoryPanel));
     memoryTools->addWidget(memoryAddress_);
     memoryTools->addWidget(readButton);
+    memoryTools->addWidget(memoryWriteData_);
+    memoryTools->addWidget(writeButton);
+    memoryTools->addWidget(watchButton);
     memory_ = new QPlainTextEdit(memoryPanel);
     memory_->setReadOnly(true);
     memoryLayout->addLayout(memoryTools);
@@ -57,6 +65,31 @@ DebuggerPanels::DebuggerPanels(DebugAdapterClient* client, QMainWindow* window)
 
     connect(readButton, &QPushButton::clicked, this, [this] {
         client_->readMemory(memoryAddress_->text().trimmed(), 256);
+    });
+    connect(writeButton, &QPushButton::clicked, this, [this] {
+        QString hex = memoryWriteData_->text();
+        hex.remove(QRegularExpression(QStringLiteral("[^0-9A-Fa-f]")));
+        if (hex.isEmpty() || (hex.size() % 2) != 0) { QMessageBox::warning(window_, "Écriture mémoire", "Saisir un nombre pair de chiffres hexadécimaux."); return; }
+        const QByteArray bytes = QByteArray::fromHex(hex.toLatin1());
+        if (bytes.isEmpty() || bytes.size() > 4096) { QMessageBox::warning(window_, "Écriture mémoire", "Taille autorisée : 1 à 4096 octets."); return; }
+        if (QMessageBox::question(window_, "Confirmer", QString("Écrire %1 octet(s) à %2 ?").arg(bytes.size()).arg(memoryAddress_->text())) != QMessageBox::Yes) return;
+        client_->writeMemory(memoryAddress_->text().trimmed(), bytes);
+    });
+    connect(watchButton, &QPushButton::clicked, this, [this] { client_->addHardwareWatchpoint(memoryAddress_->text().trimmed()); });
+    connect(registers_, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+        const QString name = registers_->item(row, 0) ? registers_->item(row, 0)->text() : QString();
+        const QString current = registers_->item(row, 1) ? registers_->item(row, 1)->text() : QString();
+        if (name.isEmpty()) return;
+        bool ok = false;
+        const QString value = QInputDialog::getText(window_, "Modifier registre", "Nouvelle valeur :", QLineEdit::Normal, current, &ok);
+        if (ok && !value.trimmed().isEmpty()) client_->setRegisterValue(name, value.trimmed());
+    });
+    connect(client_, &DebugAdapterClient::memoryWriteCompleted, this, [this](const QString& address, bool success, const QString& message) {
+        QMessageBox::information(window_, success ? "Écriture confirmée" : "Écriture refusée", QString("%1\n%2").arg(address, message));
+        if (success) client_->readMemory(address, 256);
+    });
+    connect(client_, &DebugAdapterClient::registerWriteCompleted, window, [window](const QString& name, bool success, const QString& message) {
+        window->statusBar()->showMessage(QString("%1 : %2").arg(name, message), 5000);
     });
     connect(toggleButton, &QPushButton::clicked, this, [this] {
         bool ok = false;

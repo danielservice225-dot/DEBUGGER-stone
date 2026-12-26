@@ -117,11 +117,16 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
         const QString command = pendingRequests_.take(requestId);
         const bool success = message.value(QStringLiteral("success")).toBool();
         if (!success) {
-            emit outputLine(QStringLiteral("Échec DAP (%1) : %2")
-                .arg(command, message.value(QStringLiteral("message")).toString()));
+            const QString error = message.value(QStringLiteral("message")).toString();
+            emit outputLine(QStringLiteral("Échec DAP (%1) : %2").arg(command, error));
+            if (command.startsWith(QStringLiteral("readMemory:"))) emit memoryUpdated(memoryRequests_.take(requestId), {}, false);
+            if (command.startsWith(QStringLiteral("writeMemory:"))) emit memoryWriteCompleted(memoryWriteRequests_.take(requestId), false, error);
+            if (command.startsWith(QStringLiteral("setVariable:"))) emit registerWriteCompleted(registerWriteRequests_.take(requestId), false, error);
+            if (command == QStringLiteral("dataBreakpointInfo")) emit breakpointUpdated(QStringLiteral("Watchpoint refusé : %1").arg(error));
             return;
         }
         if (command == QStringLiteral("initialize")) {
+            adapterCapabilities_ = message.value(QStringLiteral("body")).toObject();
             emit outputLine(QStringLiteral("Adaptateur LLDB-DAP initialisé."));
             sendRequest(QStringLiteral("launch"), {
                 {QStringLiteral("program"), executablePath_},
@@ -173,7 +178,7 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
                 const auto scope = scopeValue.toObject();
                 if (scope.value(QStringLiteral("name")).toString().contains(QStringLiteral("register"), Qt::CaseInsensitive)) {
                     const int ref = scope.value(QStringLiteral("variablesReference")).toInt();
-                    if (ref) requestVariables(ref);
+                    if (ref) { registerScopeReference_ = ref; requestVariables(ref); }
                 }
             }
         }
@@ -186,6 +191,28 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
             const auto body = message.value(QStringLiteral("body")).toObject();
             const QByteArray bytes = QByteArray::fromBase64(body.value(QStringLiteral("data")).toString().toLatin1());
             emit memoryUpdated(address, bytes, true);
+        }
+        if (command.startsWith(QStringLiteral("writeMemory:"))) {
+            const QString address = memoryWriteRequests_.take(requestId);
+            emit memoryWriteCompleted(address, true, QStringLiteral("Écriture confirmée par LLDB-DAP."));
+        }
+        if (command.startsWith(QStringLiteral("setVariable:"))) {
+            const QString name = registerWriteRequests_.take(requestId);
+            emit registerWriteCompleted(name, true, QStringLiteral("Valeur du registre modifiée par LLDB-DAP."));
+            if (activeFrameId_) requestScopes(activeFrameId_);
+        }
+        if (command == QStringLiteral("dataBreakpointInfo")) {
+            const QJsonObject body = message.value(QStringLiteral("body")).toObject();
+            const QString dataId = body.value(QStringLiteral("dataId")).toString();
+            if (dataId.isEmpty()) emit breakpointUpdated(QStringLiteral("Le moteur ne fournit pas de dataId pour cette adresse."));
+            else {
+                dataBreakpoints_.append(QJsonObject{{QStringLiteral("dataId"), dataId}, {QStringLiteral("accessType"), QStringLiteral("write")}});
+                sendRequest(QStringLiteral("setDataBreakpoints"), {{QStringLiteral("breakpoints"), dataBreakpoints_}});
+            }
+        }
+        if (command == QStringLiteral("setDataBreakpoints")) {
+            const auto points = message.value(QStringLiteral("body")).toObject().value(QStringLiteral("breakpoints")).toArray();
+            emit breakpointUpdated(QStringLiteral("LLDB-DAP a confirmé %1 watchpoint(s).").arg(points.size()));
         }
         if (command == QStringLiteral("setBreakpoints")) {
             emit breakpointUpdated(QStringLiteral("Réponse du moteur : %1 point(s) reconnu(s).")
@@ -245,6 +272,55 @@ void DebugAdapterClient::readMemory(const QString& address, int count) {
     pendingRequests_.insert(id, QStringLiteral("readMemory:%1").arg(address));
     memoryRequests_.insert(id, address);
 }
+
+void DebugAdapterClient::writeMemory(const QString& address, const QByteArray& bytes) {
+    if (!activeFrameId_ || address.trimmed().isEmpty() || bytes.isEmpty() || bytes.size() > 4096) {
+        emit memoryWriteCompleted(address, false, QStringLiteral("Écriture refusée : session en pause, adresse valide et 1 à 4096 octets requis."));
+        return;
+    }
+    const int id = sequence_++;
+    QJsonObject args{{QStringLiteral("memoryReference"), address.trimmed()},
+                     {QStringLiteral("data"), QString::fromLatin1(bytes.toBase64())},
+                     {QStringLiteral("allowPartial"), false}};
+    QJsonObject request{{QStringLiteral("seq"), id}, {QStringLiteral("type"), QStringLiteral("request")},
+        {QStringLiteral("command"), QStringLiteral("writeMemory")}, {QStringLiteral("arguments"), args}};
+    const QByteArray payload = QJsonDocument(request).toJson(QJsonDocument::Compact);
+    process_.write("Content-Length: " + QByteArray::number(payload.size()) + "\r\n\r\n" + payload);
+    pendingRequests_.insert(id, QStringLiteral("writeMemory:%1").arg(address));
+    memoryWriteRequests_.insert(id, address);
+}
+void DebugAdapterClient::setRegisterValue(const QString& name, const QString& value) {
+    if (!registerScopeReference_ || name.trimmed().isEmpty() || value.trimmed().isEmpty()) {
+        emit registerWriteCompleted(name, false, QStringLiteral("Scope Registers indisponible ou valeur vide."));
+        return;
+    }
+    const int id = sequence_++;
+    QJsonObject args{{QStringLiteral("variablesReference"), registerScopeReference_},
+                     {QStringLiteral("name"), name}, {QStringLiteral("value"), value}};
+    QJsonObject request{{QStringLiteral("seq"), id}, {QStringLiteral("type"), QStringLiteral("request")},
+        {QStringLiteral("command"), QStringLiteral("setVariable")}, {QStringLiteral("arguments"), args}};
+    const QByteArray payload = QJsonDocument(request).toJson(QJsonDocument::Compact);
+    process_.write("Content-Length: " + QByteArray::number(payload.size()) + "\r\n\r\n" + payload);
+    pendingRequests_.insert(id, QStringLiteral("setVariable:%1").arg(name));
+    registerWriteRequests_.insert(id, name);
+}
+void DebugAdapterClient::addHardwareWatchpoint(const QString& address) {
+    if (!activeFrameId_ || !adapterCapabilities_.value(QStringLiteral("supportsDataBreakpoints")).toBool()) {
+        emit breakpointUpdated(QStringLiteral("Watchpoint matériel indisponible : processus arrêté requis et LLDB-DAP doit annoncer supportsDataBreakpoints."));
+        return;
+    }
+    const int id = sequence_++;
+    QJsonObject args{{QStringLiteral("name"), address.trimmed()},
+                     {QStringLiteral("frameId"), activeFrameId_},
+                     {QStringLiteral("bytes"), 1},
+                     {QStringLiteral("asAddress"), true}};
+    QJsonObject request{{QStringLiteral("seq"), id}, {QStringLiteral("type"), QStringLiteral("request")},
+        {QStringLiteral("command"), QStringLiteral("dataBreakpointInfo")}, {QStringLiteral("arguments"), args}};
+    const QByteArray payload = QJsonDocument(request).toJson(QJsonDocument::Compact);
+    process_.write("Content-Length: " + QByteArray::number(payload.size()) + "\r\n\r\n" + payload);
+    pendingRequests_.insert(id, QStringLiteral("dataBreakpointInfo"));
+}
+
 void DebugAdapterClient::toggleSourceBreakpoint(const QString& sourcePath, int line) {
     if (sourcePath.isEmpty() || line < 1) return;
     auto& lines = sourceBreakpoints_[sourcePath];

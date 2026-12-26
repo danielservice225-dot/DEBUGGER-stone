@@ -13,6 +13,8 @@ public:
 private:
     DebugAdapterClient* client_;
     QTableWidget* registers_{nullptr};
+    QMainWindow* window_{nullptr};
+    QLineEdit* memoryWriteData_{nullptr};
     QLineEdit* memoryAddress_{nullptr};
     QPlainTextEdit* memory_{nullptr};
 };
