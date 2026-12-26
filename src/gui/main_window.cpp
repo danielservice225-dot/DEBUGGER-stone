@@ -98,7 +98,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
         const QString adapter = QInputDialog::getText(this, "LLDB-DAP", "Chemin ou commande lldb-dap de l'ordinateur :",
             QLineEdit::Normal, "lldb-dap").trimmed();
         if (adapter.isEmpty()) return;
-
+        const QString symbols = QFileDialog::getOpenFileName(this, "Binaire ELF local pour les symboles (facultatif)");
+        
         QProcess helper;
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
         if (!ndk.isEmpty()) environment.insert("ANDROID_NDK_HOME", QDir::toNativeSeparators(ndk));
@@ -120,7 +121,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
                 QString("Le démarrage ADB/LLDB a échoué (code %1).\n%2").arg(helper.exitCode()).arg(helperOutput));
             return;
         }
-        if (!debugAdapter_->startRemote(adapter, "127.0.0.1", static_cast<quint16>(port)))
+        if (!debugAdapter_->startRemote(adapter, "127.0.0.1", static_cast<quint16>(port), symbols))
             QMessageBox::critical(this, "Connexion LLDB impossible",
                 "LLDB-DAP n'a pas pu démarrer la session distante. Vérifiez que lldb-dap de l'ordinateur est installé.");
     });
