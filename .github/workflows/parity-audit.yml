@@ -15,6 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Generate parity report
         run: |
+          set -o pipefail
           python3 tools/x64dbg_parity_audit.py --format markdown | tee x64dbg-parity-report.md
           cat x64dbg-parity-report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload parity report
