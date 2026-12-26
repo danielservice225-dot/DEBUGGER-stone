@@ -1,5 +1,11 @@
 name: Build and test
 
+# Keep only the newest build for a branch. Rapid corrective commits must not
+# leave stale macOS/Windows matrix runs queued ahead of the current source.
+concurrency:
+  group: debugger-stone-build-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main, port/x64dbg-cross-platform]
