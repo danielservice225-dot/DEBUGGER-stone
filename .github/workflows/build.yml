@@ -24,6 +24,26 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
+
+  lldb-dap-integration:
+    name: LLDB-DAP live process integration (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLDB and compiler
+        run: sudo apt-get update && sudo apt-get install -y lldb g++
+      - name: Build debug demonstration program
+        run: g++ -std=c++20 -g -O0 -fno-omit-frame-pointer tests/lldb_dap_demo.cpp -o build-lldb-dap-demo
+      - name: Locate LLDB-DAP adapter
+        id: adapter
+        shell: bash
+        run: |
+          ADAPTER="$(find /usr -type f -name 'lldb-dap*' -perm -u+x 2>/dev/null | head -n 1)"
+          if [ -z "$ADAPTER" ]; then echo "lldb-dap executable not found" >&2; exit 1; fi
+          echo "path=$ADAPTER" >> "$GITHUB_OUTPUT"
+      - name: Test real process debugging and memory writes
+        run: python3 tests/lldb_dap_smoke.py "${{ steps.adapter.outputs.path }}" build-lldb-dap-demo tests/lldb_dap_demo.cpp
+
   qt6-gui:
     name: Qt 6 desktop GUI (Linux)
     runs-on: ubuntu-latest
