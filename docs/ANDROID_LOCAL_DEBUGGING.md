@@ -31,3 +31,11 @@ Three distinct target classes exist:
 | Protected/system process | Denied | Never attempt privilege bypass |
 
 A successful Android APK build is not proof of ptrace or LLDB operation. Release validation requires a physical non-rooted Android device and tests for attach, stop/continue, register read, memory read/write, breakpoint, thread enumeration, detach, and cleanup. Each test must record the Android version, target package, target debuggable state, execution identity, and result. No feature should be labelled supported until that matrix passes.
+
+## Current implementation status
+
+The Android ARM64 Qt target now includes an initial in-app ptrace probe backend. It forks a disposable child from DEBUGGER-stone, has that child request tracing by its parent, and exposes UI actions for continue, stop, single-step, AArch64 register reads (PTRACE_GETREGSET), and one fixed 64-bit test-memory read/write with read-back verification. Detach terminates this disposable child to avoid leaving a background process. This is a controlled self-test only: it does not attach to another installed application, does not provide a general process picker, and does not yet implement software breakpoints or a general memory-map reader. Android build success alone does not prove runtime ptrace permission.
+
+## Shizuku integration status and gate
+
+Shizuku is not yet integrated. Before adding its Java/Binder bridge, the Android package must include and pin a reviewed Shizuku API dependency, register the provider correctly, implement permission-request and binder-death handling, and expose only operations actually granted by the shell identity. The first Shizuku milestone must be read-only capability discovery and `run-as` checks for an explicitly selected debuggable package. It must not attempt arbitrary non-debuggable apps or protected/system processes. Do not enable cross-app attach until a physical non-rooted device confirms the effective UID, `run-as` behavior, lldb-server execution, SELinux result, attach/detach and cleanup.
