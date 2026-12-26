@@ -26,7 +26,7 @@ The GUI limits file loading to 256 MiB and disassembly to the first 4 MiB of a s
 
 The Android build targets \`arm64-v8a\` with Qt 6. It is a static file-analysis application, not an Android live-process debugger. The Android CI job checks whether the application can be cross-compiled; a successful CI build does not replace installation and testing on a physical Redmi 14C.
 
-To build locally, install Qt 6 for Android, Android SDK platform 35 and NDK 26.1.10909125, then configure with the Android NDK CMake toolchain:
+To build locally, install Qt 6.8.2 for Android, Android SDK platform 35, build-tools 35.0.0, NDK 26.1.10909125, Java 17 and CMake, then configure with the Android NDK CMake toolchain:
 
     cmake -S . -B build-android \
       -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/26.1.10909125/build/cmake/android.toolchain.cmake" \
