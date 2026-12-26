@@ -77,6 +77,35 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
     connect(debugAdapter_, &DebugAdapterClient::stateChanged, status_, &QLabel::setText);
     auto* refreshRegistersAction = debugMenu->addAction("Actualiser les registres");
     connect(refreshRegistersAction, &QAction::triggered, debugAdapter_, &DebugAdapterClient::refreshRegisters);
+    auto* androidAttachAction = debugMenu->addAction("Connecter un Android via ADB + LLDB...");
+    connect(androidAttachAction, &QAction::triggered, this, [this] {
+        const QString package = QInputDialog::getText(this, "Cible Android", "Nom du package (application debuggable) :").trimmed();
+        if (package.isEmpty()) return;
+        bool pidOk = false;
+        const QString pid = QInputDialog::getText(this, "Processus Android", "PID (laisser vide pour détection automatique) :",
+            QLineEdit::Normal, QString(), &pidOk).trimmed();
+        if (!pidOk) return;
+        bool portOk = false;
+        const int port = QInputDialog::getInt(this, "Port ADB", "Port local / distant :", 5039, 1024, 65535, 1, &portOk);
+        if (!portOk) return;
+        const QString script = QFileDialog::getOpenFileName(this, "Sélectionner android-lldb-attach.sh", QString(),
+            "Script shell (*.sh)");
+        if (script.isEmpty()) return;
+        const QString bash = QInputDialog::getText(this, "Bash", "Commande Bash (bash ou chemin vers bash.exe) :",
+            QLineEdit::Normal, "bash").trimmed();
+        if (bash.isEmpty()) return;
+        const int result = QProcess::execute(bash, QStringList{script, package, pid, QString::number(port)});
+        if (result != 0) {
+            QMessageBox::critical(this, "Connexion Android impossible",
+                QString("Le démarrage ADB/LLDB a échoué (code %1). Vérifiez adb, le NDK et les droits run-as.").arg(result));
+            return;
+        }
+        const QString adapter = QInputDialog::getText(this, "LLDB-DAP", "Chemin ou commande lldb-dap :",
+            QLineEdit::Normal, "lldb-dap").trimmed();
+        if (adapter.isEmpty()) return;
+        if (!debugAdapter_->startRemote(adapter, "127.0.0.1", static_cast<quint16>(port)))
+            QMessageBox::critical(this, "Connexion LLDB impossible", "LLDB-DAP n'a pas pu démarrer la session distante.");
+    });
     auto* lldbLaunchAction = debugMenu->addAction("Démarrer un programme avec LLDB-DAP...");
     connect(lldbLaunchAction, &QAction::triggered, this, [this] {
         const QString adapter = QInputDialog::getText(this, "Adaptateur LLDB-DAP",
