@@ -89,8 +89,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
         bool portOk = false;
         const int port = QInputDialog::getInt(this, "Port ADB", "Port local / distant :", 5039, 1024, 65535, 1, &portOk);
         if (!portOk) return;
-        const QString ndk = QFileDialog::getExistingDirectory(this, "Sélectionner le dossier racine du NDK Android");
-        if (ndk.isEmpty()) return;
+        const QString ndk = QFileDialog::getExistingDirectory(this, "Sélectionner le dossier racine du NDK (facultatif si l'archive inclut lldb-server)");
         const QString serial = QInputDialog::getText(this, "Appareil ADB", "Identifiant adb devices (laisser vide si un seul appareil) :").trimmed();
         bool bashOk = false;
         const QString bash = QInputDialog::getText(this, "Bash", "Commande Bash (bash ou chemin vers bash.exe) :",
@@ -102,7 +101,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
 
         QProcess helper;
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-        environment.insert("ANDROID_NDK_HOME", QDir::toNativeSeparators(ndk));
+        if (!ndk.isEmpty()) environment.insert("ANDROID_NDK_HOME", QDir::toNativeSeparators(ndk));
         if (!serial.isEmpty()) environment.insert("ANDROID_SERIAL", serial);
         helper.setProcessEnvironment(environment);
         helper.setProcessChannelMode(QProcess::MergedChannels);
