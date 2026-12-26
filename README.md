@@ -63,7 +63,7 @@ For the desktop GUI, install Qt 6 Widgets and configure with \`-DDEBUGGER_STONE_
 
 ## Limitations and safety
 
-APK detection is based on ZIP magic bytes; it does not validate the APK package or its signature. Mach-O support is currently limited to 64-bit thin images, not universal/fat containers. The parser does not yet cover every executable variant or extended ELF numbering. DEBUGGER-stone's binary parser remains read-only. The LLDB-DAP client currently implements local launch and basic execution control plus thread/stack display; process attach, register panes, live memory inspection, memory maps, source/disassembly breakpoints, symbol browser, scripting, plugin API and Android remote debugging are not implemented in the integrated Qt interface yet. The separate official x64dbg process remains available on Windows. Use debugging features only on software and systems you own or are authorized to test.
+APK detection is based on ZIP magic bytes; it does not validate the APK package or its signature. Mach-O support is currently limited to 64-bit thin images, not universal/fat containers. The parser does not yet cover every executable variant or extended ELF numbering. DEBUGGER-stone's binary parser remains read-only. The LLDB-DAP client currently implements local launch and basic execution control plus thread/stack display; process attach, full process memory maps, a dedicated symbol browser, scripting, plugin API and Android remote debugging are not implemented in the integrated Qt interface yet. The separate official x64dbg process remains available on Windows. Use debugging features only on software and systems you own or are authorized to test.
 
 ## Roadmap
 
@@ -76,10 +76,11 @@ APK detection is based on ZIP magic bytes; it does not validate the APK package 
 
 ### LLDB-DAP live inspection panels (initial implementation)
 
-The desktop Qt interface now creates dockable CPU-register, process-memory and source-breakpoint panels backed by LLDB-DAP requests:
+The desktop Qt interface now creates dockable CPU-register, process-memory, loaded-module and source-breakpoint panels backed by LLDB-DAP requests, plus a live disassembly panel:
 - CPU registers are requested from the selected stopped stack frame through the DAP `scopes` and `variables` requests (the adapter must expose a Registers scope).
-- Memory inspection uses the DAP `readMemory` request and renders returned bytes in hexadecimal and ASCII. The current panel is read-only.
-- Source breakpoints are sent through DAP `setBreakpoints` for a selected source file and line. This is not yet a hardware-breakpoint implementation.
+- Memory inspection uses DAP `readMemory` and renders returned bytes in hexadecimal and ASCII. Memory writes use `writeMemory` and are only reported successful after a second `readMemory` returns the exact bytes written.
+- Live disassembly uses the DAP `disassemble` request at the stopped frame's instruction pointer, with symbol resolution requested from LLDB-DAP.
+- Source breakpoints are sent through DAP `setBreakpoints` for a selected source file and line. This is not a hardware-breakpoint implementation.
 - Register refresh is available from the Debugging menu; the first stopped event requests the selected frame's register scope.
 
 This is an initial live-panel integration, not yet a verified x64dbg-equivalent debugger. Runtime behavior depends on LLDB-DAP capabilities and must be validated against a real owned test program. Thread selection, register editing, memory writing, disassembly from live process memory, conditional/hardware breakpoints and a full breakpoint list remain unimplemented.
