@@ -72,19 +72,26 @@ adb shell run-as "$PACKAGE" chmod 700 "$REMOTE_APP"
 adb forward --remove "tcp:$PORT" >/dev/null 2>&1 || true
 adb forward "tcp:$PORT" "tcp:$PORT" >/dev/null
 echo "Starting lldb-server for PID $PID on device port $PORT..."
-adb shell run-as "$PACKAGE" sh -c "cd $APP_DIR && exec ./lldb-server gdbserver 127.0.0.1:$PORT --attach $PID" \
-  >"debugger-stone-lldb-server-$PORT.log" 2>&1 &
-ADB_SERVER_HOST_PID=$!
-
-sleep 2
-if ! kill -0 "$ADB_SERVER_HOST_PID" 2>/dev/null; then
-  echo "adb shell process exited. Inspect debugger-stone-lldb-server-$PORT.log." >&2
+adb shell run-as "$PACKAGE" sh -c "cd $APP_DIR && (./lldb-server gdbserver 127.0.0.1:$PORT --attach $PID >server.log 2>&1 < /dev/null & echo \\$! > server.pid)"
+SERVER_PID="$(adb shell run-as "$PACKAGE" cat "$APP_DIR/server.pid" 2>/dev/null | tr -d '\\r')"
+[[ "$SERVER_PID" =~ ^[0-9]+$ ]] || {
+  adb shell run-as "$PACKAGE" cat "$APP_DIR/server.log" >&2 || true
+  echo "Could not obtain the remote lldb-server PID." >&2
   exit 1
-fi
+}
+for attempt in {1..10}; do
+  if ! adb shell run-as "$PACKAGE" kill -0 "$SERVER_PID" >/dev/null 2>&1; then
+    adb shell run-as "$PACKAGE" cat "$APP_DIR/server.log" >&2 || true
+    echo "lldb-server exited before the remote debugging session was ready." >&2
+    exit 1
+  fi
+  sleep 0.5
+done
+adb shell run-as "$PACKAGE" cat "$APP_DIR/server.log" || true
 
 echo
 echo "ADB forwarding configured: 127.0.0.1:$PORT -> Android 127.0.0.1:$PORT"
-echo "The server command is running in the background. Log: debugger-stone-lldb-server-$PORT.log"
+echo "lldb-server process $SERVER_PID is alive under UID for $PACKAGE."
 echo "In another terminal, run:"
 echo "  lldb"
 echo "  (lldb) gdb-remote 127.0.0.1:$PORT"
