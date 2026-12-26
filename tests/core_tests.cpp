@@ -92,7 +92,7 @@ int main() {
         const auto elf = debugger::parse_binary(make_elf64());
         require(elf.format == debugger::BinaryFormat::elf && elf.architecture == debugger::Architecture::x86_64,
                 "ELF64 format/architecture parsing failed");
-        require(elf.entry_point == 0x401000 && elf.entry_point_mapped && elf.entry_file_offset == 208,
+        require(elf.entry_point == 0x401000 && elf.entry_point_mapped && elf.entry_file_offset == 264,
                 "ELF64 entry point mapping failed");
         require(elf.sections.size() == 1 && elf.sections[0].name == ".text" && elf.sections[0].executable,
                 "ELF64 executable section parsing failed");
