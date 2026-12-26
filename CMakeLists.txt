@@ -42,13 +42,31 @@ target_link_libraries(debugger-cli PRIVATE debugger_core)
 if(DEBUGGER_STONE_BUILD_GUI)
     find_package(Qt6 QUIET COMPONENTS Widgets)
     if(Qt6_FOUND)
-        add_executable(debugger-gui
-            src/gui/main.cpp
-            src/gui/main_window.cpp
-            src/gui/main_window.hpp
-        )
+        if(ANDROID)
+            qt_add_executable(debugger-gui
+                MANUAL_FINALIZATION
+                src/gui/main.cpp
+                src/gui/main_window.cpp
+                src/gui/main_window.hpp
+            )
+        else()
+            add_executable(debugger-gui
+                src/gui/main.cpp
+                src/gui/main_window.cpp
+                src/gui/main_window.hpp
+            )
+        endif()
         target_link_libraries(debugger-gui PRIVATE debugger_core Qt6::Widgets)
         set_target_properties(debugger-gui PROPERTIES AUTOMOC ON)
+        if(ANDROID)
+            set_target_properties(debugger-gui PROPERTIES
+                QT_ANDROID_PACKAGE_NAME "org.debuggerstone.app"
+                QT_ANDROID_APP_NAME "DEBUGGER stone"
+                QT_ANDROID_VERSION_CODE 1
+                QT_ANDROID_VERSION_NAME "0.4.0"
+            )
+            qt_finalize_executable(debugger-gui)
+        endif()
     else()
         message(STATUS "Qt 6 Widgets not found; desktop GUI target will be skipped.")
     endif()
