@@ -23,6 +23,7 @@ public:
     void stop();
     void refreshRegisters();
     void requestModules();
+    void requestLiveDisassembly();
     void readMemory(const QString& address, int count = 256);
     void writeMemory(const QString& address, const QByteArray& bytes);
     void setRegisterValue(const QString& name, const QString& value);
@@ -34,6 +35,7 @@ signals:
     void stateChanged(const QString& state);
     void registersUpdated(const QJsonArray& registers);
     void modulesUpdated(const QJsonArray& modules);
+    void liveDisassemblyUpdated(const QJsonArray& instructions);
     void memoryUpdated(const QString& address, const QByteArray& bytes, bool success);
     void breakpointUpdated(const QString& message);
     void memoryWriteCompleted(const QString& address, bool success, const QString& message);
@@ -53,6 +55,7 @@ private:
     int sequence_{1};
     int activeThreadId_{0};
     int activeFrameId_{0};
+    QString activeInstructionPointer_;
     QHash<int, QString> memoryRequests_;
     QHash<int, QString> memoryWriteRequests_;
     QHash<int, int> memoryWriteLengths_;
