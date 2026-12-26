@@ -17,7 +17,7 @@ PORT="${3:-5039}"
 
 command -v adb >/dev/null 2>&1 || { echo "adb is required (Android platform-tools)." >&2; exit 1; }
 adb get-state >/dev/null 2>&1 || { echo "No authorized Android device. Check USB debugging and adb devices." >&2; exit 1; }
-ABI_LIST="$(adb shell getprop ro.product.cpu.abilist 2>/dev/null | tr -d '\\r')"
+ABI_LIST="$(adb shell getprop ro.product.cpu.abilist 2>/dev/null | tr -d '\r')"
 [[ "$ABI_LIST" == *"arm64-v8a"* ]] || { echo "Connected device is not ARM64 (reported ABIs: $ABI_LIST)." >&2; exit 1; }
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -72,7 +72,7 @@ adb shell run-as "$PACKAGE" chmod 700 "$REMOTE_APP"
 adb forward --remove "tcp:$PORT" >/dev/null 2>&1 || true
 adb forward "tcp:$PORT" "tcp:$PORT" >/dev/null
 echo "Starting lldb-server for PID $PID on device port $PORT..."
-adb shell run-as "$PACKAGE" sh -c "cd $APP_DIR && (./lldb-server gdbserver 127.0.0.1:$PORT --attach $PID >server.log 2>&1 < /dev/null & echo \\$! > server.pid)"
+adb shell run-as "$PACKAGE" sh -c "cd $APP_DIR && (./lldb-server gdbserver 127.0.0.1:$PORT --attach $PID >server.log 2>&1 < /dev/null & echo \$! > server.pid)"
 SERVER_PID="$(adb shell run-as "$PACKAGE" cat "$APP_DIR/server.pid" 2>/dev/null | tr -d '\\r')"
 [[ "$SERVER_PID" =~ ^[0-9]+$ ]] || {
   adb shell run-as "$PACKAGE" cat "$APP_DIR/server.log" >&2 || true
