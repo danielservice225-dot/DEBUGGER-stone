@@ -39,6 +39,7 @@ bool DebugAdapterClient::start(const QString& adapterPath, const QString& execut
     activeThreadId_ = 0;
     activeFrameId_ = 0;
     registerScopeReference_ = 0;
+    dataBreakpoints_ = QJsonArray{};
     initializedEvent_ = false;
     launchResponse_ = false;
     process_.setProcessChannelMode(QProcess::SeparateChannels);
@@ -124,7 +125,7 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
             if (command.startsWith(QStringLiteral("readMemory:"))) emit memoryUpdated(memoryRequests_.take(requestId), {}, false);
             if (command.startsWith(QStringLiteral("writeMemory:"))) emit memoryWriteCompleted(memoryWriteRequests_.take(requestId), false, error);
             if (command.startsWith(QStringLiteral("setExpression:"))) emit registerWriteCompleted(registerWriteRequests_.take(requestId), false, error);
-            if (command == QStringLiteral("dataBreakpointInfo")) emit breakpointUpdated(QStringLiteral("Watchpoint refusé : %1").arg(error));
+            if (command == QStringLiteral("dataBreakpointInfo") || command == QStringLiteral("setDataBreakpoints")) emit breakpointUpdated(QStringLiteral("Watchpoint refusé par LLDB : %1").arg(error));
             return;
         }
         if (command == QStringLiteral("initialize")) {
