@@ -75,7 +75,7 @@ jobs:
             exit 1
           fi
           QT6_DIR="$(dirname "$QT6_CONFIG")"
-          echo "Qt6_DIR=$QT6_DIR" >> "$GITHUB_ENV"
+          echo "QT6_DIR=$QT6_DIR" >> "$GITHUB_ENV"
           echo "Found Qt6 package: $QT6_CONFIG"
       - name: Verify Android toolchain
         run: |
