@@ -1,6 +1,9 @@
 #pragma once
 
 #include "debugger/binary_parser.hpp"
+#ifdef Q_OS_ANDROID
+#include "android_local_debugger.hpp"
+#endif
 #include <QMainWindow>
 #include <QString>
 #include <cstdint>
@@ -24,6 +27,9 @@ private slots:
     void launchNativeDebugger();
 private:
     QString currentPath_;
+#ifdef Q_OS_ANDROID
+    AndroidLocalDebugger androidDebugger_;
+#endif
 #ifndef Q_OS_ANDROID
     DebugAdapterClient* debugAdapter_{nullptr};
 #endif
