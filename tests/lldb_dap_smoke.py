@@ -118,6 +118,20 @@ try:
     frame = response(send("stackTrace", {
         "threadId": thread_id, "startFrame": 0, "levels": 24
     }))["stackFrames"][0]
+    if capabilities.get("supportsDisassembleRequest"):
+        instruction_pointer = frame.get("instructionPointerReference")
+        if not instruction_pointer:
+            raise RuntimeError("Stopped frame has no instructionPointerReference")
+        live_code = response(send("disassemble", {
+            "memoryReference": instruction_pointer,
+            "instructionCount": 32,
+            "resolveSymbols": True
+        })).get("instructions", [])
+        if not live_code:
+            raise RuntimeError("LLDB-DAP returned no live instructions for the stopped process")
+        print("PASS: live process disassembly: " + str(len(live_code)) + " instruction(s)")
+    else:
+        raise RuntimeError("LLDB-DAP does not advertise supportsDisassembleRequest")
     scopes = response(send("scopes", {"frameId": frame["id"]}))["scopes"]
     registers_scope = next(
         (scope for scope in scopes if "register" in scope.get("name", "").lower()), None
