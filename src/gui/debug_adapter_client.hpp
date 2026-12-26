@@ -54,9 +54,11 @@ private:
     QByteArray inputBuffer_;
     int sequence_{1};
     int activeThreadId_{0};
+    int preferredStoppedThreadId_{0};
     int activeFrameId_{0};
     QString activeInstructionPointer_;
     QHash<int, QString> memoryRequests_;
+    QHash<int, int> memoryRequestCounts_;
     QHash<int, QString> memoryWriteRequests_;
     QHash<int, int> memoryWriteLengths_;
     QHash<int, QByteArray> memoryWriteExpected_;
