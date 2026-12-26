@@ -339,6 +339,30 @@ jobs:
           test -f "$QT6_DIR/Qt6Config.cmake"
           java -version
           cmake --version
+      - name: Validate Android ARM64 LLDB server
+        shell: bash
+        run: |
+          bash -n tools/android-lldb-attach.sh
+          NDK="$ANDROID_HOME/ndk/26.1.10909125"
+          SERVER="$(find "$NDK" -type f -path '*/lib/linux/aarch64/lldb-server' -print -quit)"
+          if [ -z "$SERVER" ]; then
+            echo "Android ARM64 lldb-server is missing from the selected NDK." >&2
+            find "$NDK" -type f -name 'lldb-server' -print
+            exit 1
+          fi
+          mkdir -p android-lldb-server
+          cp "$SERVER" android-lldb-server/lldb-server
+          chmod 755 android-lldb-server/lldb-server
+          file android-lldb-server/lldb-server
+          readelf -h android-lldb-server/lldb-server | grep -E 'Class:|Machine:'
+          readelf -h android-lldb-server/lldb-server | grep -q 'AArch64'
+      - name: Upload Android ARM64 LLDB server
+        uses: actions/upload-artifact@v4
+        with:
+          name: debugger-stone-lldb-server-android-arm64
+          path: android-lldb-server/lldb-server
+          if-no-files-found: error
+          retention-days: 14
       - name: Configure Android arm64
         shell: bash
         run: |
