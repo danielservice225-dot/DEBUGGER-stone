@@ -200,7 +200,7 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
             if (!selectedThread.isEmpty()) {
                 activeThreadId_ = selectedThread.value(QStringLiteral("id")).toInt();
                 emit outputLine(QStringLiteral("Thread actif : %1 (%2)")
-                    .arg(activeThreadId_).arg(thread.value(QStringLiteral("name")).toString()));
+                    .arg(activeThreadId_).arg(selectedThread.value(QStringLiteral("name")).toString()));
                 requestStackTrace(activeThreadId_);
             } else {
                 emit outputLine(QStringLiteral("LLDB-DAP n'a fourni aucun identifiant de thread valide pour le processus arrêté."));
