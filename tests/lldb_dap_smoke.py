@@ -104,11 +104,17 @@ try:
     response(send("configurationDone"))
     event("stopped")
 
-    # Verify a real source-level step before exercising breakpoints.
-    response(send("next", {"threadId": 1}))
-    event("stopped", lambda body: body.get("reason") == "step")
+    # LLDB-DAP thread IDs are target-assigned; never assume the first
+    # thread is ID 1. Query the live process before issuing thread-scoped
+    # requests, and use the ID returned by the adapter.
+    threads = response(send("threads")).get("threads", [])
+    if not threads:
+        raise RuntimeError("LLDB-DAP reported no threads after entry stop")
+    thread_id = threads[0]["id"]
 
-    thread_id = response(send("threads"))["threads"][0]["id"]
+    # Verify a real source-level step before exercising breakpoints.
+    response(send("next", {"threadId": thread_id}))
+    event("stopped", lambda body: body.get("reason") == "step")
     frame = response(send("stackTrace", {
         "threadId": thread_id, "startFrame": 0, "levels": 24
     }))["stackFrames"][0]
