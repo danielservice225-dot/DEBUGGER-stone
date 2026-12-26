@@ -37,7 +37,10 @@ bool DebugAdapterClient::start(const QString& adapterPath, const QString& execut
     pendingRequests_.clear();
     sequence_ = 1;
     activeThreadId_ = 0;
+    preferredStoppedThreadId_ = 0;
     activeFrameId_ = 0;
+    memoryRequests_.clear();
+    memoryRequestCounts_.clear();
     activeInstructionPointer_.clear();
     registerScopeReference_ = 0;
     dataBreakpoints_ = QJsonArray{};
@@ -123,7 +126,11 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
         if (!success) {
             const QString error = message.value(QStringLiteral("message")).toString();
             emit outputLine(QStringLiteral("Échec DAP (%1) : %2").arg(command, error));
-            if (command.startsWith(QStringLiteral("readMemory:"))) emit memoryUpdated(memoryRequests_.take(requestId), {}, false);
+            if (command.startsWith(QStringLiteral("readMemory:"))) {
+                const QString address = memoryRequests_.take(requestId);
+                memoryRequestCounts_.remove(requestId);
+                emit memoryUpdated(address, {}, false);
+            }
             if (command.startsWith(QStringLiteral("verifyMemoryWrite:"))) {
                 const QString address = memoryWriteVerifyAddresses_.take(requestId);
                 memoryWriteExpected_.remove(requestId);
@@ -178,13 +185,27 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
         if (command == QStringLiteral("threads")) {
             const QJsonArray threads = message.value(QStringLiteral("body")).toObject()
                                            .value(QStringLiteral("threads")).toArray();
-            if (!threads.isEmpty()) {
-                const QJsonObject thread = threads.first().toObject();
-                activeThreadId_ = thread.value(QStringLiteral("id")).toInt();
+            activeThreadId_ = 0;
+            QJsonObject selectedThread;
+            for (const auto& value : threads) {
+                const QJsonObject candidate = value.toObject();
+                const int candidateId = candidate.value(QStringLiteral("id")).toInt();
+                if (candidateId <= 0) continue;
+                if (candidateId == preferredStoppedThreadId_) {
+                    selectedThread = candidate;
+                    break;
+                }
+                if (selectedThread.isEmpty()) selectedThread = candidate;
+            }
+            if (!selectedThread.isEmpty()) {
+                activeThreadId_ = selectedThread.value(QStringLiteral("id")).toInt();
                 emit outputLine(QStringLiteral("Thread actif : %1 (%2)")
                     .arg(activeThreadId_).arg(thread.value(QStringLiteral("name")).toString()));
                 requestStackTrace(activeThreadId_);
+            } else {
+                emit outputLine(QStringLiteral("LLDB-DAP n'a fourni aucun identifiant de thread valide pour le processus arrêté."));
             }
+            preferredStoppedThreadId_ = 0;
             return;
         }
         if (command == QStringLiteral("stackTrace")) {
@@ -223,9 +244,18 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
         }
         if (command.startsWith(QStringLiteral("readMemory:"))) {
             const QString address = memoryRequests_.take(requestId);
+            const int requestedCount = memoryRequestCounts_.take(requestId);
             const auto body = message.value(QStringLiteral("body")).toObject();
             const QByteArray bytes = QByteArray::fromBase64(body.value(QStringLiteral("data")).toString().toLatin1());
-            emit memoryUpdated(address, bytes, true);
+            const bool readable = !bytes.isEmpty();
+            emit memoryUpdated(address, bytes, readable);
+            const int unreadableBytes = body.value(QStringLiteral("unreadableBytes")).toInt();
+            if (!readable) {
+                emit outputLine(QStringLiteral("Lecture mémoire refusée ou sans octet lisible à %1.").arg(address));
+            } else if (bytes.size() < requestedCount || unreadableBytes > 0) {
+                emit outputLine(QStringLiteral("Lecture mémoire partielle à %1 : %2/%3 octets lisibles, %4 octet(s) illisible(s).")
+                    .arg(address).arg(bytes.size()).arg(requestedCount).arg(unreadableBytes));
+            }
         }
         if (command.startsWith(QStringLiteral("writeMemory:"))) {
             const QString address = memoryWriteRequests_.take(requestId);
@@ -353,6 +383,8 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
         initializedEvent_ = true;
         if (launchResponse_) sendRequest(QStringLiteral("configurationDone"));
     } else if (event == QStringLiteral("stopped")) {
+        activeThreadId_ = 0;
+        preferredStoppedThreadId_ = body.value(QStringLiteral("threadId")).toInt();
         activeFrameId_ = 0;
         activeInstructionPointer_.clear();
         registerScopeReference_ = 0;
@@ -367,7 +399,13 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
     } else if (event == QStringLiteral("terminated") || event == QStringLiteral("exited")) {
         emit stateChanged(QStringLiteral("Programme terminé"));
     } else if (event == QStringLiteral("thread")) {
-        emit outputLine(QStringLiteral("Événement thread : %1").arg(body.value(QStringLiteral("reason")).toString()));
+        const QString reason = body.value(QStringLiteral("reason")).toString();
+        emit outputLine(QStringLiteral("Événement thread : %1").arg(reason));
+        if (reason == QStringLiteral("exited") &&
+            body.value(QStringLiteral("threadId")).toInt() == activeThreadId_) {
+            activeThreadId_ = 0;
+            preferredStoppedThreadId_ = 0;
+        }
         requestThreads();
     }
 }
@@ -431,6 +469,7 @@ void DebugAdapterClient::readMemory(const QString& address, int count) {
     process_.write("Content-Length: " + QByteArray::number(payload.size()) + "\r\n\r\n" + payload);
     pendingRequests_.insert(id, QStringLiteral("readMemory:%1").arg(address));
     memoryRequests_.insert(id, address);
+    memoryRequestCounts_.insert(id, count);
 }
 
 void DebugAdapterClient::writeMemory(const QString& address, const QByteArray& bytes) {
