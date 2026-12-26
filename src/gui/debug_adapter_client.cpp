@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QRegularExpression>
+#include <algorithm>
 
 DebugAdapterClient::DebugAdapterClient(QObject* parent) : QObject(parent) {
     connect(&process_, &QProcess::readyReadStandardOutput, this, &DebugAdapterClient::consumeOutput);
