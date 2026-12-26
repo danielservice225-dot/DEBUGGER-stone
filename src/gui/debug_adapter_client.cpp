@@ -124,7 +124,11 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
             emit outputLine(QStringLiteral("Échec DAP (%1) : %2").arg(command, error));
             if (command.startsWith(QStringLiteral("readMemory:"))) emit memoryUpdated(memoryRequests_.take(requestId), {}, false);
             if (command.startsWith(QStringLiteral("writeMemory:"))) emit memoryWriteCompleted(memoryWriteRequests_.take(requestId), false, error);
-            if (command.startsWith(QStringLiteral("setExpression:"))) emit registerWriteCompleted(registerWriteRequests_.take(requestId), false, error);
+            if (command.startsWith(QStringLiteral("registerWriteCommand:")) || command.startsWith(QStringLiteral("registerVerify:"))) {
+                const QString name = registerWriteRequests_.take(requestId);
+                registerWriteExpected_.remove(requestId);
+                emit registerWriteCompleted(name, false, error);
+            }
             if (command == QStringLiteral("dataBreakpointInfo") || command == QStringLiteral("setDataBreakpoints")) emit breakpointUpdated(QStringLiteral("Watchpoint refusé par LLDB : %1").arg(error));
             return;
         }
@@ -204,10 +208,40 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
                 ? QStringLiteral("%1 octet(s) écrits et confirmés par LLDB-DAP.").arg(written)
                 : QStringLiteral("Écriture partielle : %1/%2 octets.").arg(written).arg(expected));
         }
-        if (command.startsWith(QStringLiteral("setExpression:"))) {
+        if (command.startsWith(QStringLiteral("registerWriteCommand:"))) {
+            const QString name = registerWriteRequests_.value(requestId);
+            const QString expected = registerWriteExpected_.value(requestId);
+            const int verifyId = sequence_++;
+            QJsonObject verifyArgs{{QStringLiteral("expression"), QStringLiteral("$") + name},
+                                   {QStringLiteral("frameId"), activeFrameId_},
+                                   {QStringLiteral("context"), QStringLiteral("repl")}};
+            QJsonObject verifyRequest{{QStringLiteral("seq"), verifyId},
+                {QStringLiteral("type"), QStringLiteral("request")},
+                {QStringLiteral("command"), QStringLiteral("evaluate")},
+                {QStringLiteral("arguments"), verifyArgs}};
+            const QByteArray verifyPayload = QJsonDocument(verifyRequest).toJson(QJsonDocument::Compact);
+            process_.write("Content-Length: " + QByteArray::number(verifyPayload.size()) + "\\r\\n\\r\\n" + verifyPayload);
+            pendingRequests_.insert(verifyId, QStringLiteral("registerVerify:%1").arg(name));
+            registerWriteRequests_.insert(verifyId, name);
+            registerWriteExpected_.insert(verifyId, expected);
+            registerWriteRequests_.remove(requestId);
+            registerWriteExpected_.remove(requestId);
+        }
+        if (command.startsWith(QStringLiteral("registerVerify:"))) {
             const QString name = registerWriteRequests_.take(requestId);
-            emit registerWriteCompleted(name, true, QStringLiteral("LLDB-DAP a accepté l’affectation du registre via setExpression."));
-            if (activeFrameId_) requestScopes(activeFrameId_);
+            const QString expectedText = registerWriteExpected_.take(requestId);
+            bool expectedOk = false;
+            const qulonglong expected = expectedText.toULongLong(&expectedOk, 0);
+            const QString result = message.value(QStringLiteral("body")).toObject()
+                                       .value(QStringLiteral("result")).toString();
+            const auto match = QRegularExpression(QStringLiteral("0x[0-9a-fA-F]+|[0-9]+")).match(result);
+            bool actualOk = false;
+            const qulonglong actual = match.hasMatch() ? match.captured(0).toULongLong(&actualOk, 0) : 0;
+            const bool verified = expectedOk && actualOk && expected == actual;
+            emit registerWriteCompleted(name, verified, verified
+                ? QStringLiteral("Registre modifié et relu : %1.").arg(match.captured(0))
+                : QStringLiteral("La relecture du registre ne correspond pas à la valeur demandée : %1.").arg(result));
+            if (verified && activeFrameId_) requestScopes(activeFrameId_);
         }
         if (command == QStringLiteral("dataBreakpointInfo")) {
             const QJsonObject body = message.value(QStringLiteral("body")).toObject();
@@ -325,18 +359,30 @@ void DebugAdapterClient::writeMemory(const QString& address, const QByteArray& b
     memoryWriteLengths_.insert(id, bytes.size());
 }
 void DebugAdapterClient::setRegisterValue(const QString& name, const QString& value) {
-    if (!adapterCapabilities_.value(QStringLiteral("supportsSetExpression")).toBool()) {
-        emit registerWriteCompleted(name, false, QStringLiteral("LLDB-DAP ne déclare pas supportsSetExpression."));
+    static const QRegularExpression registerPattern(QStringLiteral("^[A-Za-z][A-Za-z0-9]*$"));
+    static const QRegularExpression valuePattern(QStringLiteral("^(0[xX][0-9A-Fa-f]+|[0-9]+)$"));
+    const QString registerName = name.trimmed();
+    const QString registerValue = value.trimmed();
+    if (!activeFrameId_ || !registerPattern.match(registerName).hasMatch() ||
+        !valuePattern.match(registerValue).hasMatch()) {
+        emit registerWriteCompleted(name, false, QStringLiteral("Registre valide, valeur décimale ou hexadécimale et processus en pause requis."));
         return;
     }
-    if (!activeFrameId_ || name.trimmed().isEmpty() || value.trimmed().isEmpty()) {
-        emit registerWriteCompleted(name, false, QStringLiteral("Processus en pause, registre et valeur requis."));
-        return;
-    }
-    // LLDB-DAP currently advertises setExpression, not setVariable. LLDB exposes
-    // CPU registers to its expression parser using the $registerName syntax.
-    QString expression = name.trimmed();
-    if (!expression.startsWith('
+    // LLDB restores registers after expression evaluation. Use its native
+    // register-write command through LLDB-DAP's documented REPL escape prefix.
+    const int id = sequence_++;
+    const QString command = QChar(96) + QStringLiteral("register write %1 %2").arg(registerName, registerValue) + QChar(96);
+    QJsonObject args{{QStringLiteral("expression"), command},
+                     {QStringLiteral("frameId"), activeFrameId_},
+                     {QStringLiteral("context"), QStringLiteral("repl")}};
+    QJsonObject request{{QStringLiteral("seq"), id}, {QStringLiteral("type"), QStringLiteral("request")},
+        {QStringLiteral("command"), QStringLiteral("evaluate")}, {QStringLiteral("arguments"), args}};
+    const QByteArray payload = QJsonDocument(request).toJson(QJsonDocument::Compact);
+    process_.write("Content-Length: " + QByteArray::number(payload.size()) + "\\r\\n\\r\\n" + payload);
+    pendingRequests_.insert(id, QStringLiteral("registerWriteCommand:%1").arg(registerName));
+    registerWriteRequests_.insert(id, registerName);
+    registerWriteExpected_.insert(id, registerValue);
+}
 void DebugAdapterClient::addHardwareWatchpoint(const QString& address) {
     if (!activeFrameId_ || address.trimmed().isEmpty() ||
         !adapterCapabilities_.value(QStringLiteral("supportsDataBreakpoints")).toBool() ||
