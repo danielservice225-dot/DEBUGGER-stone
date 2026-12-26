@@ -20,22 +20,21 @@ adb get-state >/dev/null 2>&1 || { echo "No authorized Android device. Check USB
 ABI_LIST="$(adb shell getprop ro.product.cpu.abilist 2>/dev/null | tr -d '\\r')"
 [[ "$ABI_LIST" == *"arm64-v8a"* ]] || { echo "Connected device is not ARM64 (reported ABIs: $ABI_LIST)." >&2; exit 1; }
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 NDK_ROOT="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
-if [[ -z "$NDK_ROOT" && -n "${ANDROID_HOME:-}" ]]; then
-  NDK_ROOT="$ANDROID_HOME/ndk"
-fi
-if [[ -z "$NDK_ROOT" && -n "${ANDROID_SDK_ROOT:-}" ]]; then
-  NDK_ROOT="$ANDROID_SDK_ROOT/ndk"
-fi
-[[ -d "$NDK_ROOT" ]] || { echo "Set ANDROID_NDK_HOME to an installed Android NDK." >&2; exit 1; }
+if [[ -z "$NDK_ROOT" && -n "${ANDROID_HOME:-}" ]]; then NDK_ROOT="$ANDROID_HOME/ndk"; fi
+if [[ -z "$NDK_ROOT" && -n "${ANDROID_SDK_ROOT:-}" ]]; then NDK_ROOT="$ANDROID_SDK_ROOT/ndk"; fi
 
-SERVER=""
-while IFS= read -r candidate; do
-  SERVER="$candidate"
-done < <(find "$NDK_ROOT" -type f \( -path '*/lib/linux/aarch64/lldb-server' -o -path '*/lib64/clang/*/lib/linux/aarch64/lldb-server' \) -print 2>/dev/null | sort -V)
+SERVER="${ANDROID_LLDB_SERVER:-}"
+if [[ -z "$SERVER" && -f "$SCRIPT_DIR/lldb-server-arm64" ]]; then SERVER="$SCRIPT_DIR/lldb-server-arm64"; fi
+if [[ -z "$SERVER" && -f "$SCRIPT_DIR/lldb-server" ]]; then SERVER="$SCRIPT_DIR/lldb-server"; fi
+if [[ -z "$SERVER" && -d "$NDK_ROOT" ]]; then
+  while IFS= read -r candidate; do SERVER="$candidate"; done < <(
+    find "$NDK_ROOT" -type f \\( -path '*/lib/linux/aarch64/lldb-server' -o -path '*/lib64/clang/*/lib/linux/aarch64/lldb-server' \\) -print 2>/dev/null | sort -V
+  )
+fi
 [[ -n "$SERVER" && -f "$SERVER" ]] || {
-  echo "ARM64 lldb-server not found under $NDK_ROOT." >&2
-  echo "Install an NDK containing the arm64-v8a LLDB server." >&2
+  echo "ARM64 lldb-server not found. Put lldb-server-arm64 beside this script or set ANDROID_NDK_HOME." >&2
   exit 1
 }
 
