@@ -23,15 +23,20 @@ DebugAdapterClient::DebugAdapterClient(QObject* parent) : QObject(parent) {
     });
 }
 
-bool DebugAdapterClient::startRemote(const QString& adapterPath, const QString& host, quint16 port) {
+bool DebugAdapterClient::startRemote(const QString& adapterPath, const QString& host, quint16 port, const QString& programPath) {
     static const QRegularExpression hostPattern(QStringLiteral("^[A-Za-z0-9.:-]+$"));
     if (!hostPattern.match(host).hasMatch() || port == 0) {
         emit outputLine(QStringLiteral("Adresse ou port Android invalide."));
         return false;
     }
+    if (!programPath.isEmpty() && (!QFileInfo::exists(programPath) || !QFileInfo(programPath).isFile())) {
+        emit outputLine(QStringLiteral("Le binaire ELF local sélectionné est introuvable."));
+        return false;
+    }
     remoteAttach_ = true;
     remoteHost_ = host;
     remotePort_ = port;
+    executablePath_ = programPath.isEmpty() ? QString() : QFileInfo(programPath).absoluteFilePath();
     return start(adapterPath, QString());
 }
 
@@ -171,6 +176,7 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
                 sendRequest(QStringLiteral("attach"), {
                     {QStringLiteral("name"), QStringLiteral("Android remote target")},
                     {QStringLiteral("request"), QStringLiteral("attach")},
+                    {QStringLiteral("program"), executablePath_},
                     {QStringLiteral("attachCommands"), QJsonArray{command}},
                     {QStringLiteral("stopOnEntry"), false},
                     {QStringLiteral("commandEscapePrefix"), QStringLiteral("`")}
