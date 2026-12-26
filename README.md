@@ -69,7 +69,7 @@ APK detection is based on ZIP magic bytes; it does not validate the APK package 
 
 1. Complete and test the LLDB-DAP request/event lifecycle, including failures and process termination.
 2. Add source and instruction breakpoints, register/variable views, live memory and module maps.
-3. Add LLDB remote debugging for Android ARM64 through ADB and `lldb-server`, then test on a physical Redmi 14C.
+3. Complete the Android ARM64 local ptrace engine and validate it on a physical non-rooted Redmi 14C; then add a permission-checked Shizuku bridge for debuggable targets only.
 4. Validate macOS/Linux native sessions and package the matching LLDB runtime where licensing permits.
 5. Reproduce the remaining x64dbg panes, symbol handling, scripting and plugin facilities without faking unsupported features.
 
