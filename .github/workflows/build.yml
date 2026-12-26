@@ -86,7 +86,7 @@ jobs:
           choco install innosetup -y --no-progress
           $iss = @'
           [Setup]
-          AppId={{B7C5C7B0-83B2-4D7A-9C24-DEBUGGERSTONE0001}
+          AppId={{B7C5C7B0-83B2-4D7A-9C24-0D06E5700001}
           AppName=DEBUGGER-stone
           AppVersion=0.4.0
           AppPublisher=DEBUGGER-stone
@@ -110,8 +110,19 @@ jobs:
           '@
           New-Item -ItemType Directory -Force -Path installer-output | Out-Null
           Set-Content -Path DEBUGGER-stone.iss -Value $iss -Encoding ASCII
-          $iscc = "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler introuvable" }
+          $isccCommand = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          $iscc = if ($isccCommand) { $isccCommand.Source } else { $null }
+          if (-not $iscc) {
+            $searchRoots = @(
+              "$env:ProgramFiles",
+              "${env:ProgramFiles(x86)}",
+              "$env:ChocolateyInstall\lib"
+            ) | Where-Object { $_ -and (Test-Path $_) }
+            $isccFile = Get-ChildItem -Path $searchRoots -Filter ISCC.exe -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($isccFile) { $iscc = $isccFile.FullName }
+          }
+          if (-not $iscc -or -not (Test-Path $iscc)) { throw "Inno Setup compiler ISCC.exe introuvable après installation" }
+          Write-Host "Inno Setup compiler: $iscc"
           & $iscc DEBUGGER-stone.iss
           if ($LASTEXITCODE -ne 0) { throw "La création de l'installateur a échoué" }
       - name: Upload Windows 11 x64 installer
@@ -178,6 +189,7 @@ jobs:
             -DANDROID_PLATFORM=android-26 \
             -DQt6_DIR="$QT6_DIR" \
             -DQt6Core_DIR="$QT_ROOT_DIR/lib/cmake/Qt6Core" \
+            -DQt6Gui_DIR="$QT_ROOT_DIR/lib/cmake/Qt6Gui" \
             -DQt6Widgets_DIR="$QT_ROOT_DIR/lib/cmake/Qt6Widgets" \
             -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
             -DDEBUGGER_STONE_BUILD_GUI=ON \
