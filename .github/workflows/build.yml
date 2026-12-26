@@ -42,6 +42,7 @@ jobs:
 
   x64dbg-windows-x64:
     name: Official x64dbg GUI and engine (Windows x64)
+    if: github.ref == 'refs/heads/port/x64dbg-cross-platform'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -81,6 +82,7 @@ jobs:
   windows-gui:
     name: Windows 11 x64 - Qt GUI, x64dbg and installer
     needs: x64dbg-windows-x64
+    if: always() && (needs.x64dbg-windows-x64.result == 'success' || needs.x64dbg-windows-x64.result == 'skipped')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -121,11 +123,13 @@ jobs:
           & $deploy --release --compiler-runtime --dir $package $exe
           if ($LASTEXITCODE -ne 0) { throw "windeployqt a échoué avec le code $LASTEXITCODE" }
       - name: Add official x64dbg runtime to DEBUGGER-stone
+        if: needs.x64dbg-windows-x64.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: x64dbg-upstream-windows-x64
           path: package-windows/tools/x64dbg
       - name: Verify bundled x64dbg executable
+        if: needs.x64dbg-windows-x64.result == 'success'
         shell: pwsh
         run: |
           $exe = Join-Path $env:GITHUB_WORKSPACE "package-windows/tools/x64dbg/x64dbg.exe"

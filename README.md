@@ -22,6 +22,12 @@ Native C++20 binary inspection, executable parsing and read-only disassembly too
 
 The GUI limits file loading to 256 MiB and disassembly to the first 4 MiB of a selected section (4096 instructions). The parser is read-only. Unsupported or malformed files remain available for hexadecimal inspection when they can be read.
 
+## Native Windows debugging with x64dbg
+
+On the development branch, the Windows CI builds the pinned official x64dbg source (including its own GUI and engine) as a separate native application. The Windows installer downloads and bundles that runtime under `tools/x64dbg/`. The Qt desktop app exposes **Debugging → Launch with x64dbg engine** and starts the real `x64dbg.exe`, passing the currently opened file when one is selected. This is a process-level integration, not an in-process Qt widget embedding; x64dbg uses its own Qt 5 runtime while DEBUGGER-stone uses Qt 6. The x64dbg runtime is Windows-only. Linux, macOS and Android still require separate native debugger backends and are not made live debuggers by this integration.
+
+The x64dbg engine is intended for debugging software you own or are authorized to test. It does not turn the Android APK or the non-Windows builds into live process debuggers.
+
 ## Android / Redmi 14C
 
 The Android build targets \`arm64-v8a\` with Qt 6. It is a static file-analysis application, not an Android live-process debugger. The Android CI job checks whether the application can be cross-compiled; a successful CI build does not replace installation and testing on a physical Redmi 14C.
@@ -56,7 +62,7 @@ For the desktop GUI, install Qt 6 Widgets and configure with \`-DDEBUGGER_STONE_
 
 ## Limitations and safety
 
-APK detection is based on ZIP magic bytes; it does not validate the APK package or its signature. Mach-O support is currently limited to 64-bit thin images, not universal/fat containers. The parser does not yet cover every executable variant or extended ELF numbering. This is not yet a live process debugger: process attach, registers, live memory, breakpoints and Android process debugging are not implemented. The application reads files without modifying them. Use it only on software and systems you own or are authorized to test.
+APK detection is based on ZIP magic bytes; it does not validate the APK package or its signature. Mach-O support is currently limited to 64-bit thin images, not universal/fat containers. The parser does not yet cover every executable variant or extended ELF numbering. DEBUGGER-stone's own cross-platform core remains a read-only file analyzer. Its Windows installer separately bundles the official x64dbg live debugger as described above; process attach, registers, live memory and breakpoints are provided by that separate Windows application, not by the current Qt 6 analysis window. Android process debugging is not implemented. Use debugging features only on software and systems you own or are authorized to test.
 
 ## Roadmap
 
