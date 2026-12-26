@@ -132,6 +132,16 @@ try:
         print("PASS: live process disassembly: " + str(len(live_code)) + " instruction(s)")
     else:
         raise RuntimeError("LLDB-DAP does not advertise supportsDisassembleRequest")
+    modules = response(send("modules", {"startModule": 0, "moduleCount": 10000})).get("modules", [])
+    if not modules:
+        raise RuntimeError("LLDB-DAP returned no loaded modules")
+    symbol_modules = [module for module in modules
+                      if "loaded" in module.get("symbolStatus", "").lower()]
+    if not symbol_modules:
+        raise RuntimeError("No module reports loaded debug symbols: " +
+                           repr([(m.get("name"), m.get("symbolStatus")) for m in modules[:12]]))
+    print("PASS: loaded module symbols reported by LLDB-DAP: " +
+          ", ".join(module.get("name", "?") for module in symbol_modules[:5]))
     scopes = response(send("scopes", {"frameId": frame["id"]}))["scopes"]
     registers_scope = next(
         (scope for scope in scopes if "register" in scope.get("name", "").lower()), None
