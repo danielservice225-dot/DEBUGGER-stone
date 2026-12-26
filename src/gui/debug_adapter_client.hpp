@@ -56,6 +56,8 @@ private:
     QHash<int, QString> memoryRequests_;
     QHash<int, QString> memoryWriteRequests_;
     QHash<int, int> memoryWriteLengths_;
+    QHash<int, QByteArray> memoryWriteExpected_;
+    QHash<int, QString> memoryWriteVerifyAddresses_;
     QHash<int, QString> registerWriteRequests_;
     QHash<int, QString> registerWriteExpected_;
     int registerScopeReference_{0};
