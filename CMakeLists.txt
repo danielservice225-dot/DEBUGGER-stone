@@ -54,11 +54,23 @@ if(DEBUGGER_STONE_BUILD_GUI)
                 src/gui/main_window.hpp
             )
         else()
-            add_executable(debugger-gui
-                src/gui/main.cpp
-                src/gui/main_window.cpp
-                src/gui/main_window.hpp
-            )
+            if(APPLE)
+                add_executable(debugger-gui MACOSX_BUNDLE
+                    src/gui/main.cpp
+                    src/gui/main_window.cpp
+                    src/gui/main_window.hpp
+                )
+                set_target_properties(debugger-gui PROPERTIES
+                    MACOSX_BUNDLE_BUNDLE_NAME "DEBUGGER-stone"
+                    MACOSX_BUNDLE_GUI_IDENTIFIER "org.debuggerstone.desktop"
+                )
+            else()
+                add_executable(debugger-gui
+                    src/gui/main.cpp
+                    src/gui/main_window.cpp
+                    src/gui/main_window.hpp
+                )
+            endif()
             target_sources(debugger-gui PRIVATE src/gui/debug_adapter_client.cpp src/gui/debug_adapter_client.hpp src/gui/debugger_panels.cpp src/gui/debugger_panels.hpp)
         endif()
         target_link_libraries(debugger-gui PRIVATE debugger_core Qt6::Widgets)
