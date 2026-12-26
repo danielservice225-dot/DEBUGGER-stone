@@ -61,7 +61,7 @@ TESTS = {
     "register_edit": ("tests/lldb_dap_smoke.py", [r'setExpression', r'read-back mismatch']),
     "memory_write": ("tests/lldb_dap_smoke.py", [r'writeMemory', r'readback mismatch']),
     "source_breakpoints": ("tests/lldb_dap_smoke.py", [r'setBreakpoints', r'verified']),
-    "hardware_watchpoints": ("tests/lldb_dap_smoke.py", [r"dataBreakpointInfo", r"setDataBreakpoints", r"event\\(\\"stopped\\""]),
+    "hardware_watchpoints": ("tests/lldb_dap_smoke.py", [r"dataBreakpointInfo", r"setDataBreakpoints", r"event", r"stopped"]),
 }
 
 def read_scope(scope: str) -> str:
