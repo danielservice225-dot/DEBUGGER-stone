@@ -23,16 +23,28 @@ DebugAdapterClient::DebugAdapterClient(QObject* parent) : QObject(parent) {
     });
 }
 
+bool DebugAdapterClient::startRemote(const QString& adapterPath, const QString& host, quint16 port) {
+    static const QRegularExpression hostPattern(QStringLiteral("^[A-Za-z0-9.:-]+$"));
+    if (!hostPattern.match(host).hasMatch() || port == 0) {
+        emit outputLine(QStringLiteral("Adresse ou port Android invalide."));
+        return false;
+    }
+    remoteAttach_ = true;
+    remoteHost_ = host;
+    remotePort_ = port;
+    return start(adapterPath, QString());
+}
+
 bool DebugAdapterClient::start(const QString& adapterPath, const QString& executablePath) {
     if (process_.state() != QProcess::NotRunning) {
         emit outputLine(QStringLiteral("Une session de débogage est déjà active."));
         return false;
     }
-    if (!QFileInfo::exists(executablePath) || !QFileInfo(executablePath).isFile()) {
+    if (!remoteAttach_ && (executablePath.isEmpty() || !QFileInfo::exists(executablePath) || !QFileInfo(executablePath).isFile())) {
         emit outputLine(QStringLiteral("Exécutable cible introuvable."));
         return false;
     }
-    executablePath_ = QFileInfo(executablePath).absoluteFilePath();
+    executablePath_ = executablePath.isEmpty() ? QString() : QFileInfo(executablePath).absoluteFilePath();
     inputBuffer_.clear();
     pendingRequests_.clear();
     sequence_ = 1;
@@ -153,18 +165,31 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
         if (command == QStringLiteral("initialize")) {
             adapterCapabilities_ = message.value(QStringLiteral("body")).toObject();
             emit outputLine(QStringLiteral("Adaptateur LLDB-DAP initialisé."));
-            sendRequest(QStringLiteral("launch"), {
-                {QStringLiteral("program"), executablePath_},
-                {QStringLiteral("cwd"), QFileInfo(executablePath_).absolutePath()},
-                {QStringLiteral("args"), QJsonArray{}},
-                {QStringLiteral("stopOnEntry"), true},
-                {QStringLiteral("commandEscapePrefix"), QStringLiteral("`")}
-            });
+            if (remoteAttach_) {
+                const QString command = QStringLiteral("gdb-remote %1:%2").arg(remoteHost_).arg(remotePort_);
+                sendRequest(QStringLiteral("attach"), {
+                    {QStringLiteral("name"), QStringLiteral("Android remote target")},
+                    {QStringLiteral("request"), QStringLiteral("attach")},
+                    {QStringLiteral("attachCommands"), QJsonArray{command}},
+                    {QStringLiteral("stopOnEntry"), false},
+                    {QStringLiteral("commandEscapePrefix"), QStringLiteral("`")}
+                });
+            } else {
+                sendRequest(QStringLiteral("launch"), {
+                    {QStringLiteral("program"), executablePath_},
+                    {QStringLiteral("cwd"), QFileInfo(executablePath_).absolutePath()},
+                    {QStringLiteral("args"), QJsonArray{}},
+                    {QStringLiteral("stopOnEntry"), true},
+                    {QStringLiteral("commandEscapePrefix"), QStringLiteral("`")}
+                });
+            }
             return;
         }
-        if (command == QStringLiteral("launch")) {
+        if (command == QStringLiteral("launch") || command == QStringLiteral("attach")) {
             launchResponse_ = true;
-            emit outputLine(QStringLiteral("Programme lancé sous le contrôle de LLDB."));
+            emit outputLine(command == QStringLiteral("attach")
+                ? QStringLiteral("Connexion LLDB distante établie.")
+                : QStringLiteral("Programme lancé sous le contrôle de LLDB."));
             if (initializedEvent_) sendRequest(QStringLiteral("configurationDone"));
             emit stateChanged(QStringLiteral("Débogage actif"));
             return;
