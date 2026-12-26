@@ -1,6 +1,11 @@
 #include "debugger_panels.hpp"
 #include "debug_adapter_client.hpp"
 #include <QDockWidget>
+#include <QFileDialog>
+#include <QMainWindow>
+#include <QStatusBar>
+#include <QAbstractItemView>
+#include <QTableWidgetItem>
 #include <QTableWidget>
 #include <QHeaderView>
 #include <QLineEdit>
@@ -16,7 +21,7 @@
 #include <QJsonArray>
 
 DebuggerPanels::DebuggerPanels(DebugAdapterClient* client, QMainWindow* window)
-    : QObject(window), client_(client), window_(window) {
+    : QObject(window), client_(client) {
     auto makeDock = [window](const QString& title, Qt::DockWidgetArea area) {
         auto* dock = new QDockWidget(title, window);
         dock->setAllowedAreas(Qt::AllDockWidgetAreas);

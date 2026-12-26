@@ -1,6 +1,6 @@
 #pragma once
 #include <QObject>
-#include <QPointer>
+#include <QMainWindow>
 class DebugAdapterClient;
 class QMainWindow;
 class QTableWidget;
@@ -12,7 +12,6 @@ public:
     DebuggerPanels(DebugAdapterClient* client, QMainWindow* window);
 private:
     DebugAdapterClient* client_;
-    QPointer<QMainWindow> window_;
     QTableWidget* registers_{nullptr};
     QLineEdit* memoryAddress_{nullptr};
     QPlainTextEdit* memory_{nullptr};
