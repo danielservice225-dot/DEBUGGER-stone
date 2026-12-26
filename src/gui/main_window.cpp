@@ -2,6 +2,9 @@
 #include "debugger/binary_inspector.hpp"
 #include "debugger/disassembler.hpp"
 #include "debugger/hex_view.hpp"
+#ifdef Q_OS_ANDROID
+#include "android_local_debugger.hpp"
+#endif
 #ifndef Q_OS_ANDROID
 #include "debug_adapter_client.hpp"
 #include "debugger_panels.hpp"
@@ -70,6 +73,86 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
     auto* openAction = fileMenu->addAction("&Ouvrir...");
     auto* debugMenu = menuBar()->addMenu("&Débogage");
     auto* nativeDebuggerAction = debugMenu->addAction("Ouvrir x64dbg officiel (application externe)");
+#ifdef Q_OS_ANDROID
+    auto* localStart = debugMenu->addAction("Démarrer un processus de test local (ARM64)");
+    connect(localStart, &QAction::triggered, this, [this] {
+        QString error;
+        if (!androidDebugger_.startProbe(error)) {
+            QMessageBox::critical(this, "Démarrage du moteur local impossible", error);
+            return;
+        }
+        std::uint64_t value = 0;
+        if (!androidDebugger_.readProbeValue(value, error)) {
+            QMessageBox::warning(this, "Lecture mémoire", error);
+            return;
+        }
+        output_->appendPlainText(QString("Moteur ptrace ARM64 actif. PID=%1\\nAdresse de test=0x%2\\nValeur initiale=0x%3")
+            .arg(androidDebugger_.pid())
+            .arg(static_cast<qulonglong>(androidDebugger_.probeAddress()), 0, 16)
+            .arg(static_cast<qulonglong>(value), 16, 16, QLatin1Char('0')));
+        status_->setText("Processus local arrêté et contrôlé par ptrace");
+    });
+    auto* localRegisters = debugMenu->addAction("Lire les registres ARM64");
+    connect(localRegisters, &QAction::triggered, this, [this] {
+        QString error;
+        const QString result = androidDebugger_.registers(error);
+        if (!error.isEmpty()) QMessageBox::warning(this, "Registres indisponibles", error);
+        else output_->setPlainText(result);
+    });
+    auto* localRead = debugMenu->addAction("Lire la mémoire de test");
+    connect(localRead, &QAction::triggered, this, [this] {
+        QString error;
+        std::uint64_t value = 0;
+        if (!androidDebugger_.readProbeValue(value, error)) QMessageBox::warning(this, "Lecture mémoire impossible", error);
+        else output_->appendPlainText(QString("Mémoire [0x%1] = 0x%2")
+            .arg(static_cast<qulonglong>(androidDebugger_.probeAddress()), 0, 16)
+            .arg(static_cast<qulonglong>(value), 16, 16, QLatin1Char('0')));
+    });
+    auto* localWrite = debugMenu->addAction("Écrire la mémoire de test (avec vérification)");
+    connect(localWrite, &QAction::triggered, this, [this] {
+        bool ok = false;
+        const QString text = QInputDialog::getText(this, "Écriture mémoire",
+            "Nouvelle valeur 64 bits (hexadécimale, préfixe 0x facultatif) :",
+            QLineEdit::Normal, "0xAABBCCDDEEFF0011", &ok).trimmed();
+        if (!ok) return;
+        bool parsed = false;
+        const auto value = text.toULongLong(&parsed, 0);
+        if (!parsed) {
+            QMessageBox::warning(this, "Valeur invalide", "Saisissez un entier 64 bits valide.");
+            return;
+        }
+        QString error;
+        if (!androidDebugger_.writeProbeValue(value, error))
+            QMessageBox::critical(this, "Écriture mémoire échouée", error);
+        else
+            output_->appendPlainText(QString("Écriture confirmée après relecture : 0x%1")
+                .arg(value, 16, 16, QLatin1Char('0')));
+    });
+    auto* localStep = debugMenu->addAction("Pas à pas ARM64");
+    connect(localStep, &QAction::triggered, this, [this] {
+        QString error;
+        if (!androidDebugger_.singleStep(error)) QMessageBox::warning(this, "Pas à pas impossible", error);
+        else status_->setText("Processus arrêté après une instruction");
+    });
+    auto* localContinue = debugMenu->addAction("Continuer le processus local");
+    connect(localContinue, &QAction::triggered, this, [this] {
+        QString error;
+        if (!androidDebugger_.continueExecution(error)) QMessageBox::warning(this, "Reprise impossible", error);
+        else status_->setText("Processus local en exécution");
+    });
+    auto* localPause = debugMenu->addAction("Interrompre le processus local");
+    connect(localPause, &QAction::triggered, this, [this] {
+        QString error;
+        if (!androidDebugger_.stop(error)) QMessageBox::warning(this, "Interruption impossible", error);
+        else status_->setText("Processus local arrêté");
+    });
+    auto* localDetach = debugMenu->addAction("Détacher le processus local");
+    connect(localDetach, &QAction::triggered, this, [this] {
+        QString error;
+        if (!androidDebugger_.detach(error)) QMessageBox::warning(this, "Détachement impossible", error);
+        else status_->setText("Processus local détaché");
+    });
+#endif
 #ifndef Q_OS_ANDROID
     debugAdapter_ = new DebugAdapterClient(this);
     new DebuggerPanels(debugAdapter_, this);
