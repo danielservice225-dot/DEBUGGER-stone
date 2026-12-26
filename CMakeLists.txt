@@ -40,8 +40,12 @@ add_executable(debugger-cli src/cli/main.cpp)
 target_link_libraries(debugger-cli PRIVATE debugger_core)
 
 if(DEBUGGER_STONE_BUILD_GUI)
-    find_package(Qt6 QUIET COMPONENTS Widgets)
-    if(Qt6_FOUND)
+    if(ANDROID)
+        find_package(Qt6 6.8 REQUIRED COMPONENTS Core Widgets)
+    else()
+        find_package(Qt6 QUIET COMPONENTS Widgets)
+    endif()
+    if(Qt6_FOUND OR ANDROID)
         if(ANDROID)
             qt_add_executable(debugger-gui
                 MANUAL_FINALIZATION
