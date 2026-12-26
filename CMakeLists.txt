@@ -52,6 +52,8 @@ if(DEBUGGER_STONE_BUILD_GUI)
                 src/gui/main.cpp
                 src/gui/main_window.cpp
                 src/gui/main_window.hpp
+                src/gui/android_local_debugger.cpp
+                src/gui/android_local_debugger.hpp
             )
         else()
             if(APPLE)
