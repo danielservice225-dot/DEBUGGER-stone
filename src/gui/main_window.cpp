@@ -10,6 +10,7 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -295,11 +296,14 @@ void MainWindow::disassembleFile() {
 void MainWindow::launchNativeDebugger() {
 #ifdef Q_OS_WIN
     const QString appDirectory = QCoreApplication::applicationDirPath();
-    const QString debuggerPath = QDir(appDirectory).filePath("tools/x64dbg/x64/x64dbg.exe");
-    if (!QFileInfo::exists(debuggerPath)) {
+    const QString debuggerRoot = QDir(appDirectory).filePath("tools/x64dbg");
+    QString debuggerPath;
+    QDirIterator it(debuggerRoot, QStringList{"x64dbg.exe"}, QDir::Files, QDirIterator::Subdirectories);
+    if (it.hasNext()) debuggerPath = it.next();
+    if (debuggerPath.isEmpty()) {
         QMessageBox::warning(this, "x64dbg indisponible",
-            "Le moteur officiel x64dbg n'est pas présent dans cette installation. "
-            "Téléchargez l'artefact Windows complet généré par GitHub Actions.");
+            "Le binaire x64dbg.exe est introuvable dans tools/x64dbg. "
+            "Vérifiez que l'archive Windows contient l'artefact officiel complet.");
         return;
     }
 
