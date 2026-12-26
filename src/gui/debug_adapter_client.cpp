@@ -151,6 +151,11 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
             emit stateChanged(QStringLiteral("Débogage actif"));
             return;
         }
+        if (command == QStringLiteral("modules")) {
+            emit modulesUpdated(message.value(QStringLiteral("body")).toObject()
+                                    .value(QStringLiteral("modules")).toArray());
+            return;
+        }
         if (command == QStringLiteral("threads")) {
             const QJsonArray threads = message.value(QStringLiteral("body")).toObject()
                                            .value(QStringLiteral("threads")).toArray();
@@ -235,7 +240,9 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
             const qulonglong expected = expectedText.toULongLong(&expectedOk, 0);
             const QString result = message.value(QStringLiteral("body")).toObject()
                                        .value(QStringLiteral("result")).toString();
-            const auto match = QRegularExpression(QStringLiteral("0x[0-9a-fA-F]+|[0-9]+")).match(result);
+            auto match = QRegularExpression(QStringLiteral("0x[0-9a-fA-F]+")).match(result);
+            if (!match.hasMatch()) match = QRegularExpression(QStringLiteral("=\\s*([0-9]+)")).match(result);
+            if (!match.hasMatch()) match = QRegularExpression(QStringLiteral("^[0-9]+$")).match(result);
             bool actualOk = false;
             const qulonglong actual = match.hasMatch() ? match.captured(0).toULongLong(&actualOk, 0) : 0;
             const bool verified = expectedOk && actualOk && expected == actual;
@@ -295,6 +302,7 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
         emit stateChanged(QStringLiteral("En pause"));
         emit outputLine(QStringLiteral("Arrêt : %1").arg(body.value(QStringLiteral("reason")).toString()));
         requestThreads();
+        requestModules();
     } else if (event == QStringLiteral("continued")) {
         emit stateChanged(QStringLiteral("Exécution"));
     } else if (event == QStringLiteral("output")) {
@@ -312,6 +320,18 @@ void DebugAdapterClient::requestScopes(int frameId) {
 }
 void DebugAdapterClient::requestVariables(int variablesReference) {
     sendRequest(QStringLiteral("variables"), {{QStringLiteral("variablesReference"), variablesReference}});
+}
+
+void DebugAdapterClient::requestModules() {
+    if (!adapterCapabilities_.value(QStringLiteral("supportsModulesRequest")).toBool()) {
+        emit outputLine(QStringLiteral("L'adaptateur LLDB-DAP ne déclare pas supportsModulesRequest."));
+        emit modulesUpdated({});
+        return;
+    }
+    sendRequest(QStringLiteral("modules"), {
+        {QStringLiteral("startModule"), 0},
+        {QStringLiteral("moduleCount"), 10000}
+    });
 }
 
 void DebugAdapterClient::refreshRegisters() {

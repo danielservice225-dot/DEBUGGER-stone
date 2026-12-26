@@ -35,6 +35,13 @@ DebuggerPanels::DebuggerPanels(DebugAdapterClient* client, QMainWindow* window)
     registers_->horizontalHeader()->setStretchLastSection(true);
     registers_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     regsDock->setWidget(registers_);
+    auto* modulesDock = makeDock("Modules et bibliothèques", Qt::RightDockWidgetArea);
+    modules_ = new QTableWidget(0, 4, modulesDock);
+    modules_->setHorizontalHeaderLabels({"Nom", "Adresse", "Taille", "Symboles"});
+    modules_->horizontalHeader()->setStretchLastSection(true);
+    modules_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    modulesDock->setWidget(modules_);
+
     auto* memoryDock = makeDock("Mémoire du processus", Qt::BottomDockWidgetArea);
     auto* memoryPanel = new QWidget(memoryDock);
     auto* memoryLayout = new QVBoxLayout(memoryPanel);
@@ -97,6 +104,24 @@ DebuggerPanels::DebuggerPanels(DebugAdapterClient* client, QMainWindow* window)
         if (!ok) return;
         const QString path = QFileDialog::getOpenFileName(window_, "Choisir le fichier source");
         if (!path.isEmpty()) client_->toggleSourceBreakpoint(path, line);
+    });
+    connect(client_, &DebugAdapterClient::modulesUpdated, this, [this](const QJsonArray& values) {
+        modules_->setRowCount(0);
+        for (const auto& item : values) {
+            const auto module = item.toObject();
+            const int row = modules_->rowCount();
+            modules_->insertRow(row);
+            const QString name = module.value("name").toString();
+            const QString address = module.value("addressRange").toString();
+            const QString size = module.value("size").toVariant().toString();
+            const QString symbols = module.value("symbolStatus").toString();
+            modules_->setItem(row, 0, new QTableWidgetItem(name));
+            modules_->setItem(row, 1, new QTableWidgetItem(address));
+            modules_->setItem(row, 2, new QTableWidgetItem(size));
+            modules_->setItem(row, 3, new QTableWidgetItem(symbols));
+            modules_->item(row, 0)->setToolTip(module.value("path").toString());
+        }
+        modules_->setToolTip(QString("%1 module(s) signalé(s) par LLDB-DAP.").arg(values.size()));
     });
     connect(client_, &DebugAdapterClient::registersUpdated, this, [this](const QJsonArray& values) {
         registers_->setRowCount(0);

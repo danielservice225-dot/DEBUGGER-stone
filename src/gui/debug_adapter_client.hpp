@@ -22,6 +22,7 @@ public:
     void stepOut();
     void stop();
     void refreshRegisters();
+    void requestModules();
     void readMemory(const QString& address, int count = 256);
     void writeMemory(const QString& address, const QByteArray& bytes);
     void setRegisterValue(const QString& name, const QString& value);
@@ -32,6 +33,7 @@ signals:
     void outputLine(const QString& line);
     void stateChanged(const QString& state);
     void registersUpdated(const QJsonArray& registers);
+    void modulesUpdated(const QJsonArray& modules);
     void memoryUpdated(const QString& address, const QByteArray& bytes, bool success);
     void breakpointUpdated(const QString& message);
     void memoryWriteCompleted(const QString& address, bool success, const QString& message);
