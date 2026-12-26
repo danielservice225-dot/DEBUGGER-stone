@@ -379,7 +379,7 @@ void DebugAdapterClient::setRegisterValue(const QString& name, const QString& va
     QJsonObject request{{QStringLiteral("seq"), id}, {QStringLiteral("type"), QStringLiteral("request")},
         {QStringLiteral("command"), QStringLiteral("evaluate")}, {QStringLiteral("arguments"), args}};
     const QByteArray payload = QJsonDocument(request).toJson(QJsonDocument::Compact);
-    process_.write("Content-Length: " + QByteArray::number(payload.size()) + "\\r\\n\\r\\n" + payload);
+    process_.write("Content-Length: " + QByteArray::number(payload.size()) + "\r\n\r\n" + payload);
     pendingRequests_.insert(id, QStringLiteral("registerWriteCommand:%1").arg(registerName));
     registerWriteRequests_.insert(id, registerName);
     registerWriteExpected_.insert(id, registerValue);
