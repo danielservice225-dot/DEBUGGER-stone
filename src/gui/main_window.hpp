@@ -9,6 +9,9 @@
 class QComboBox;
 class QPlainTextEdit;
 class QLabel;
+#ifndef Q_OS_ANDROID
+class DebugAdapterClient;
+#endif
 
 class MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -21,6 +24,9 @@ private slots:
     void launchNativeDebugger();
 private:
     QString currentPath_;
+#ifndef Q_OS_ANDROID
+    DebugAdapterClient* debugAdapter_{nullptr};
+#endif
     QComboBox* architecture_;
     QComboBox* sections_;
     QPlainTextEdit* output_;

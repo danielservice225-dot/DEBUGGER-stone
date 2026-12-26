@@ -2,6 +2,9 @@
 #include "debugger/binary_inspector.hpp"
 #include "debugger/disassembler.hpp"
 #include "debugger/hex_view.hpp"
+#ifndef Q_OS_ANDROID
+#include "debug_adapter_client.hpp"
+#endif
 
 #include <QComboBox>
 #include <QCoreApplication>
@@ -13,6 +16,8 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenuBar>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -61,7 +66,37 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
     auto* fileMenu = menuBar()->addMenu("&Fichier");
     auto* openAction = fileMenu->addAction("&Ouvrir...");
     auto* debugMenu = menuBar()->addMenu("&Débogage");
-    auto* nativeDebuggerAction = debugMenu->addAction("Lancer avec le moteur x64dbg");
+    auto* nativeDebuggerAction = debugMenu->addAction("Ouvrir x64dbg officiel (application externe)");
+#ifndef Q_OS_ANDROID
+    debugAdapter_ = new DebugAdapterClient(this);
+    connect(debugAdapter_, &DebugAdapterClient::outputLine, this, [this](const QString& line) {
+        output_->appendPlainText(line);
+    });
+    connect(debugAdapter_, &DebugAdapterClient::stateChanged, status_, &QLabel::setText);
+    auto* lldbLaunchAction = debugMenu->addAction("Démarrer un programme avec LLDB-DAP...");
+    connect(lldbLaunchAction, &QAction::triggered, this, [this] {
+        const QString adapter = QInputDialog::getText(this, "Adaptateur LLDB-DAP",
+            "Chemin ou commande de l'adaptateur (ex. lldb-dap) :", QLineEdit::Normal,
+            "lldb-dap");
+        if (adapter.isEmpty()) return;
+        QString target = currentPath_;
+        if (target.isEmpty())
+            target = QFileDialog::getOpenFileName(this, "Choisir le programme à déboguer");
+        if (target.isEmpty()) return;
+        output_->appendPlainText(QString("Démarrage LLDB-DAP : %1").arg(target));
+        debugAdapter_->start(adapter, target);
+    });
+    auto addDebugAction = [debugMenu, this](const QString& label, auto callback) {
+        auto* action = debugMenu->addAction(label);
+        connect(action, &QAction::triggered, this, callback);
+    };
+    addDebugAction("Continuer (F5)", [this] { debugAdapter_->continueExecution(); });
+    addDebugAction("Pause", [this] { debugAdapter_->pauseExecution(); });
+    addDebugAction("Pas à pas principal (F10)", [this] { debugAdapter_->stepOver(); });
+    addDebugAction("Pas à pas détaillé (F11)", [this] { debugAdapter_->stepInto(); });
+    addDebugAction("Sortir de la fonction (Shift+F11)", [this] { debugAdapter_->stepOut(); });
+    addDebugAction("Arrêter la session", [this] { debugAdapter_->stop(); });
+#endif
     connect(nativeDebuggerAction, &QAction::triggered, this, &MainWindow::launchNativeDebugger);
     connect(openAction, &QAction::triggered, this, &MainWindow::openFile);
     connect(disassembleButton, &QPushButton::clicked, this, &MainWindow::disassembleFile);
@@ -224,10 +259,9 @@ void MainWindow::launchNativeDebugger() {
             "Windows n'a pas pu démarrer le moteur x64dbg.");
         return;
     }
-    status_->setText("Moteur x64dbg lancé");
+    status_->setText("x64dbg officiel lancé dans un processus séparé");
 #else
     QMessageBox::information(this, "Moteur x64dbg",
-        "Le moteur x64dbg officiel est un débogueur Windows. "
-        "Cette action sera remplacée par un backend natif sur cette plateforme.");
+        "x64dbg officiel est réservé à Windows. Utilisez LLDB-DAP pour le débogage natif sur cette plateforme.");
 #endif
 }

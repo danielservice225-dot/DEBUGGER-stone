@@ -12,6 +12,7 @@ Native C++20 binary inspection, executable parsing and read-only disassembly too
 - CLI: \`debugger-cli <file> [--hex]\` and \`debugger-cli <file> --disasm <x86|x64|arm64>\`.
 - Qt 6 desktop GUI: binary metadata, executable-section selector, virtual addresses and section-based disassembly.
 - Qt 6 Android arm64 build target and GitHub Actions validation for Android arm64-v8a.
+- Desktop LLDB-DAP client: launch a local executable, stop at entry, continue, pause, step over/into/out, enumerate threads and display stack frames (requires an installed `lldb-dap` executable).
 
 ## Desktop GUI
 
@@ -24,7 +25,7 @@ The GUI limits file loading to 256 MiB and disassembly to the first 4 MiB of a s
 
 ## Native Windows debugging with x64dbg
 
-On the development branch, the Windows CI builds the pinned official x64dbg source (including its own GUI and engine) as a separate native application. The Windows installer downloads and bundles that runtime under `tools/x64dbg/`. The Qt desktop app exposes **Debugging → Launch with x64dbg engine** and starts the real `x64dbg.exe`, passing the currently opened file when one is selected. This is a process-level integration, not an in-process Qt widget embedding; x64dbg uses its own Qt 5 runtime while DEBUGGER-stone uses Qt 6. The x64dbg runtime is Windows-only. Linux, macOS and Android still require separate native debugger backends and are not made live debuggers by this integration.
+On the development branch, the Windows CI builds the pinned official x64dbg source (including its own GUI and engine) as a separate native application. The Windows installer downloads and bundles that runtime under `tools/x64dbg/`. The Qt desktop app exposes **Débogage → Ouvrir x64dbg officiel (application externe)** and starts the real `x64dbg.exe` on Windows. This is a separate process, not an embedded x64dbg interface. x64dbg uses its own Qt 5 runtime while DEBUGGER-stone uses Qt 6. The desktop app also has an initial LLDB-DAP client for local launch, stop-at-entry, continue, pause, step over/into/out, thread enumeration and stack-trace display. Install LLVM/LLDB and provide the `lldb-dap` executable path when prompted. This is a first functional debugger slice, not yet a complete x64dbg replacement.
 
 The x64dbg engine is intended for debugging software you own or are authorized to test. It does not turn the Android APK or the non-Windows builds into live process debuggers.
 
@@ -62,11 +63,12 @@ For the desktop GUI, install Qt 6 Widgets and configure with \`-DDEBUGGER_STONE_
 
 ## Limitations and safety
 
-APK detection is based on ZIP magic bytes; it does not validate the APK package or its signature. Mach-O support is currently limited to 64-bit thin images, not universal/fat containers. The parser does not yet cover every executable variant or extended ELF numbering. DEBUGGER-stone's own cross-platform core remains a read-only file analyzer. Its Windows installer separately bundles the official x64dbg live debugger as described above; process attach, registers, live memory and breakpoints are provided by that separate Windows application, not by the current Qt 6 analysis window. Android process debugging is not implemented. Use debugging features only on software and systems you own or are authorized to test.
+APK detection is based on ZIP magic bytes; it does not validate the APK package or its signature. Mach-O support is currently limited to 64-bit thin images, not universal/fat containers. The parser does not yet cover every executable variant or extended ELF numbering. DEBUGGER-stone's binary parser remains read-only. The LLDB-DAP client currently implements local launch and basic execution control plus thread/stack display; process attach, register panes, live memory inspection, memory maps, source/disassembly breakpoints, symbol browser, scripting, plugin API and Android remote debugging are not implemented in the integrated Qt interface yet. The separate official x64dbg process remains available on Windows. Use debugging features only on software and systems you own or are authorized to test.
 
 ## Roadmap
 
-1. Expand parser fixtures and malformed-file coverage.
-2. Validate the Android APK on a physical Redmi 14C.
-3. Add platform-specific live-debugging backends with explicit user permissions.
-4. Add breakpoints, registers, memory maps, scripting and plugins.
+1. Complete and test the LLDB-DAP request/event lifecycle, including failures and process termination.
+2. Add source and instruction breakpoints, register/variable views, live memory and module maps.
+3. Add LLDB remote debugging for Android ARM64 through ADB and `lldb-server`, then test on a physical Redmi 14C.
+4. Validate macOS/Linux native sessions and package the matching LLDB runtime where licensing permits.
+5. Reproduce the remaining x64dbg panes, symbol handling, scripting and plugin facilities without faking unsupported features.
