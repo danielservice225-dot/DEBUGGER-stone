@@ -30,7 +30,7 @@ if [[ -z "$SERVER" && -f "$SCRIPT_DIR/lldb-server-arm64" ]]; then SERVER="$SCRIP
 if [[ -z "$SERVER" && -f "$SCRIPT_DIR/lldb-server" ]]; then SERVER="$SCRIPT_DIR/lldb-server"; fi
 if [[ -z "$SERVER" && -d "$NDK_ROOT" ]]; then
   while IFS= read -r candidate; do SERVER="$candidate"; done < <(
-    find "$NDK_ROOT" -type f \\( -path '*/lib/linux/aarch64/lldb-server' -o -path '*/lib64/clang/*/lib/linux/aarch64/lldb-server' \\) -print 2>/dev/null | sort -V
+    find "$NDK_ROOT" -type f \( -path '*/lib/linux/aarch64/lldb-server' -o -path '*/lib64/clang/*/lib/linux/aarch64/lldb-server' \) -print 2>/dev/null | sort -V
   )
 fi
 [[ -n "$SERVER" && -f "$SERVER" ]] || {
@@ -73,7 +73,7 @@ adb forward --remove "tcp:$PORT" >/dev/null 2>&1 || true
 adb forward "tcp:$PORT" "tcp:$PORT" >/dev/null
 echo "Starting lldb-server for PID $PID on device port $PORT..."
 adb shell run-as "$PACKAGE" sh -c "cd $APP_DIR && (./lldb-server gdbserver 127.0.0.1:$PORT --attach $PID >server.log 2>&1 < /dev/null & echo \$! > server.pid)"
-SERVER_PID="$(adb shell run-as "$PACKAGE" cat "$APP_DIR/server.pid" 2>/dev/null | tr -d '\\r')"
+SERVER_PID="$(adb shell run-as "$PACKAGE" cat "$APP_DIR/server.pid" 2>/dev/null | tr -d '\r')"
 [[ "$SERVER_PID" =~ ^[0-9]+$ ]] || {
   adb shell run-as "$PACKAGE" cat "$APP_DIR/server.log" >&2 || true
   echo "Could not obtain the remote lldb-server PID." >&2
