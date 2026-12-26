@@ -15,7 +15,7 @@ class DebugAdapterClient final : public QObject {
 public:
     explicit DebugAdapterClient(QObject* parent = nullptr);
     bool start(const QString& adapterPath, const QString& executablePath);
-    bool startRemote(const QString& adapterPath, const QString& host, quint16 port);
+    bool startRemote(const QString& adapterPath, const QString& host, quint16 port, const QString& programPath = QString());
     void continueExecution();
     void pauseExecution();
     void stepOver();
