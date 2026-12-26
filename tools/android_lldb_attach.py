@@ -10,9 +10,10 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import List, Optional
 
 
-def run(command: list[str], *, timeout: int = 20, check: bool = True) -> str:
+def run(command: List[str], *, timeout: int = 20, check: bool = True) -> str:
     try:
         result = subprocess.run(command, text=True, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, timeout=timeout, check=False)
@@ -24,9 +25,9 @@ def run(command: list[str], *, timeout: int = 20, check: bool = True) -> str:
     return output
 
 
-def find_server(script_dir: Path, ndk_root: str | None) -> Path:
+def find_server(script_dir: Path, ndk_root: Optional[str]) -> Path:
     explicit = os.environ.get("ANDROID_LLDB_SERVER")
-    candidates: list[Path] = []
+    candidates: List[Path] = []
     if explicit:
         candidates.append(Path(explicit).expanduser())
     candidates.extend([script_dir / "lldb-server-arm64", script_dir / "lldb-server"])
