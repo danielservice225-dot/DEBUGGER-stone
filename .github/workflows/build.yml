@@ -205,8 +205,11 @@ jobs:
             -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
             -DDEBUGGER_STONE_BUILD_GUI=ON \
             -DDEBUGGER_STONE_BUILD_TESTS=OFF
-      - name: Build Android application
-        run: cmake --build build-android --target debugger-gui --parallel
+      - name: Build Android APK
+        shell: bash
+        run: |
+          cmake --build build-android --target apk --parallel
+          find build-android -type f -name "*.apk" -print
       - name: Locate APK
         id: apk
         shell: bash
