@@ -116,7 +116,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
             QLineEdit::Normal, "0xAABBCCDDEEFF0011", &ok).trimmed();
         if (!ok) return;
         bool parsed = false;
-        const auto value = text.toULongLong(&parsed, 0);
+        QString digits = text;
+        if (digits.startsWith("0x", Qt::CaseInsensitive)) digits.remove(0, 2);
+        const auto value = digits.toULongLong(&parsed, 16);
         if (!parsed) {
             QMessageBox::warning(this, "Valeur invalide", "Saisissez un entier 64 bits valide.");
             return;
