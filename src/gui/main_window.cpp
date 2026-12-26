@@ -92,25 +92,27 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
         if (!portOk) return;
         const QString ndk = QFileDialog::getExistingDirectory(this, "Sélectionner le dossier racine du NDK (facultatif si l'archive inclut lldb-server)");
         const QString serial = QInputDialog::getText(this, "Appareil ADB", "Identifiant adb devices (laisser vide si un seul appareil) :").trimmed();
-        bool bashOk = false;
-        const QString bash = QInputDialog::getText(this, "Bash", "Commande Bash (bash ou chemin vers bash.exe) :",
-            QLineEdit::Normal, "bash", &bashOk).trimmed();
-        if (!bashOk || bash.isEmpty()) return;
+        bool pythonOk = false;
+        const QString python = QInputDialog::getText(this, "Python 3", "Commande Python 3 (python, python3 ou chemin complet) :",
+            QLineEdit::Normal, "python", &pythonOk).trimmed();
+        if (!pythonOk || python.isEmpty()) return;
         const QString adapter = QInputDialog::getText(this, "LLDB-DAP", "Chemin ou commande lldb-dap de l'ordinateur :",
             QLineEdit::Normal, "lldb-dap").trimmed();
         if (adapter.isEmpty()) return;
         const QString symbols = QFileDialog::getOpenFileName(this, "Binaire ELF local pour les symboles (facultatif)");
-        const QString script = QFileDialog::getOpenFileName(this, "Sélectionner android-lldb-attach.sh",
-            QDir::currentPath(), "Script Bash (*.sh);;Tous les fichiers (*)");
+        const QString script = QFileDialog::getOpenFileName(this, "Sélectionner android_lldb_attach.py",
+            QDir::currentPath(), "Script Python (*.py);;Tous les fichiers (*)");
         if (script.isEmpty()) return;
+
+        QStringList helperArguments{script, package, pid, QString::number(port)};
+        if (!ndk.isEmpty()) helperArguments << "--ndk" << QDir::toNativeSeparators(ndk);
+        if (!serial.isEmpty()) helperArguments << "--serial" << serial;
 
         QProcess helper;
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-        if (!ndk.isEmpty()) environment.insert("ANDROID_NDK_HOME", QDir::toNativeSeparators(ndk));
-        if (!serial.isEmpty()) environment.insert("ANDROID_SERIAL", serial);
         helper.setProcessEnvironment(environment);
         helper.setProcessChannelMode(QProcess::MergedChannels);
-        helper.start(bash, QStringList{script, package, pid, QString::number(port)});
+        helper.start(python, helperArguments);
         if (!helper.waitForStarted(5000) || !helper.waitForFinished(30000)) {
             helper.kill();
             helper.waitForFinished(3000);
