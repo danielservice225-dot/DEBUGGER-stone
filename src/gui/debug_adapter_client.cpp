@@ -221,7 +221,7 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
                 {QStringLiteral("command"), QStringLiteral("evaluate")},
                 {QStringLiteral("arguments"), verifyArgs}};
             const QByteArray verifyPayload = QJsonDocument(verifyRequest).toJson(QJsonDocument::Compact);
-            process_.write("Content-Length: " + QByteArray::number(verifyPayload.size()) + "\\r\\n\\r\\n" + verifyPayload);
+            process_.write("Content-Length: " + QByteArray::number(verifyPayload.size()) + "\r\n\r\n" + verifyPayload);
             pendingRequests_.insert(verifyId, QStringLiteral("registerVerify:%1").arg(name));
             registerWriteRequests_.insert(verifyId, name);
             registerWriteExpected_.insert(verifyId, expected);
