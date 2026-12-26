@@ -23,7 +23,7 @@ void put_text(std::vector<std::uint8_t>& b, std::size_t o, const std::string& s)
 }
 std::vector<std::uint8_t> make_elf64() {
     std::vector<std::uint8_t> b(268);
-    put_text(b, 0, std::string("\\x7f" "ELF", 4));
+    put_text(b, 0, std::string("\x7f" "ELF", 4));
     b[4] = 2; b[5] = 1; b[6] = 1;
     put(b, 16, 2, 2); put(b, 18, 62, 2); put(b, 20, 1, 4);
     put(b, 24, 0x401000, 8); put(b, 40, 64, 8);
@@ -33,8 +33,8 @@ std::vector<std::uint8_t> make_elf64() {
     const std::size_t text = 192;
     put(b, text, 1, 4); put(b, text + 4, 1, 4); put(b, text + 8, 6, 8);
     put(b, text + 16, 0x401000, 8); put(b, text + 24, 264, 8); put(b, text + 32, 4, 8);
-    put_text(b, 256, std::string("\\0.text\\0", 7));
-    put_text(b, 264, std::string("\\x90\\xc3\\0\\0", 4));
+    put_text(b, 256, std::string("\0.text\0", 7));
+    put_text(b, 264, std::string("\x90\xc3\0\0", 4));
     return b;
 }
 std::vector<std::uint8_t> make_pe64() {
