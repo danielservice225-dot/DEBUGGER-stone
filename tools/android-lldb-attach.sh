@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  echo "Usage: $0 <debuggable.package.name> [pid] [port]" >&2
+  echo "Example: $0 org.example.nativetestapp 12345 5039" >&2
+  exit 2
+}
+
+[[ $# -ge 1 && $# -le 3 ]] || usage
+PACKAGE="$1"
+PID="${2:-}"
+PORT="${3:-5039}"
+
+[[ "$PACKAGE" =~ ^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$ ]] || usage
+[[ "$PORT" =~ ^[0-9]+$ ]] && (( PORT > 0 && PORT < 65536 )) || usage
+
+command -v adb >/dev/null 2>&1 || { echo "adb is required (Android platform-tools)." >&2; exit 1; }
+adb get-state >/dev/null 2>&1 || { echo "No authorized Android device. Check USB debugging and adb devices." >&2; exit 1; }
+
+NDK_ROOT="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+if [[ -z "$NDK_ROOT" && -n "${ANDROID_HOME:-}" ]]; then
+  NDK_ROOT="$ANDROID_HOME/ndk"
+fi
+if [[ -z "$NDK_ROOT" && -n "${ANDROID_SDK_ROOT:-}" ]]; then
+  NDK_ROOT="$ANDROID_SDK_ROOT/ndk"
+fi
+[[ -d "$NDK_ROOT" ]] || { echo "Set ANDROID_NDK_HOME to an installed Android NDK." >&2; exit 1; }
+
+SERVER=""
+while IFS= read -r candidate; do
+  SERVER="$candidate"
+done < <(find "$NDK_ROOT" -type f \( -path '*/lib/linux/aarch64/lldb-server' -o -path '*/lib64/clang/*/lib/linux/aarch64/lldb-server' \) -print 2>/dev/null | sort -V)
+[[ -n "$SERVER" && -f "$SERVER" ]] || {
+  echo "ARM64 lldb-server not found under $NDK_ROOT." >&2
+  echo "Install an NDK containing the arm64-v8a LLDB server." >&2
+  exit 1
+}
+
+if ! adb shell run-as "$PACKAGE" id >/dev/null 2>&1; then
+  echo "run-as failed for $PACKAGE. The target app must be installed as debuggable." >&2
+  exit 1
+fi
+
+if [[ -z "$PID" ]]; then
+  PID="$(adb shell pidof -s "$PACKAGE" 2>/dev/null | tr -d '\r' || true)"
+fi
+[[ "$PID" =~ ^[0-9]+$ ]] || {
+  echo "No process PID found for $PACKAGE. Launch the app or pass its PID explicitly." >&2
+  exit 1
+}
+
+REMOTE_TMP="/data/local/tmp/debugger-stone-lldb-server"
+APP_DIR="files/debugger-stone-lldb"
+REMOTE_APP="$APP_DIR/lldb-server"
+
+echo "Using NDK server: $SERVER"
+echo "Target package: $PACKAGE (PID $PID)"
+adb push "$SERVER" "$REMOTE_TMP" >/dev/null
+adb shell chmod 755 "$REMOTE_TMP"
+adb shell run-as "$PACKAGE" mkdir -p "$APP_DIR"
+adb shell run-as "$PACKAGE" cp "$REMOTE_TMP" "$REMOTE_APP"
+adb shell run-as "$PACKAGE" chmod 700 "$REMOTE_APP"
+
+# Run under the target app UID. This is intentionally limited to debuggable
+# applications for which Android's run-as policy grants access.
+adb forward --remove "tcp:$PORT" >/dev/null 2>&1 || true
+adb forward "tcp:$PORT" "tcp:$PORT" >/dev/null
+echo "Starting lldb-server for PID $PID on device port $PORT..."
+adb shell run-as "$PACKAGE" sh -c "cd $APP_DIR && exec ./lldb-server gdbserver 127.0.0.1:$PORT --attach $PID" \
+  >"debugger-stone-lldb-server-$PORT.log" 2>&1 &
+ADB_SERVER_HOST_PID=$!
+
+sleep 2
+if ! kill -0 "$ADB_SERVER_HOST_PID" 2>/dev/null; then
+  echo "adb shell process exited. Inspect debugger-stone-lldb-server-$PORT.log." >&2
+  exit 1
+fi
+
+echo
+echo "ADB forwarding configured: 127.0.0.1:$PORT -> Android 127.0.0.1:$PORT"
+echo "The server command is running in the background. Log: debugger-stone-lldb-server-$PORT.log"
+echo "In another terminal, run:"
+echo "  lldb"
+echo "  (lldb) gdb-remote 127.0.0.1:$PORT"
+echo
+echo "This attaches only if Android permits the target app's UID to ptrace it."
+echo "Stop the session with: adb forward --remove tcp:$PORT"
