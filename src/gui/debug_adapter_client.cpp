@@ -123,7 +123,17 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
             const QString error = message.value(QStringLiteral("message")).toString();
             emit outputLine(QStringLiteral("Échec DAP (%1) : %2").arg(command, error));
             if (command.startsWith(QStringLiteral("readMemory:"))) emit memoryUpdated(memoryRequests_.take(requestId), {}, false);
-            if (command.startsWith(QStringLiteral("writeMemory:"))) emit memoryWriteCompleted(memoryWriteRequests_.take(requestId), false, error);
+            if (command.startsWith(QStringLiteral("verifyMemoryWrite:"))) {
+                const QString address = memoryWriteVerifyAddresses_.take(requestId);
+                memoryWriteExpected_.remove(requestId);
+                emit memoryWriteCompleted(address, false, QStringLiteral("Écriture non vérifiée : la relecture mémoire a échoué : %1").arg(error));
+            }
+            if (command.startsWith(QStringLiteral("writeMemory:"))) {
+                const QString address = memoryWriteRequests_.take(requestId);
+                memoryWriteLengths_.remove(requestId);
+                memoryWriteExpected_.remove(requestId);
+                emit memoryWriteCompleted(address, false, error);
+            }
             if (command.startsWith(QStringLiteral("registerWriteCommand:")) || command.startsWith(QStringLiteral("registerVerify:"))) {
                 const QString name = registerWriteRequests_.take(requestId);
                 registerWriteExpected_.remove(requestId);
@@ -207,12 +217,37 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
         }
         if (command.startsWith(QStringLiteral("writeMemory:"))) {
             const QString address = memoryWriteRequests_.take(requestId);
-            const int expected = memoryWriteLengths_.take(requestId);
+            const int expectedLength = memoryWriteLengths_.take(requestId);
             const int written = message.value(QStringLiteral("body")).toObject().value(QStringLiteral("bytesWritten")).toInt();
-            const bool complete = written == expected;
-            emit memoryWriteCompleted(address, complete, complete
-                ? QStringLiteral("%1 octet(s) écrits et confirmés par LLDB-DAP.").arg(written)
-                : QStringLiteral("Écriture partielle : %1/%2 octets.").arg(written).arg(expected));
+            const QByteArray expectedBytes = memoryWriteExpected_.take(requestId);
+            if (written != expectedLength || expectedBytes.size() != expectedLength) {
+                emit memoryWriteCompleted(address, false,
+                    QStringLiteral("Écriture partielle ou incohérente : %1/%2 octets.").arg(written).arg(expectedLength));
+            } else {
+                const int verifyId = sequence_++;
+                QJsonObject verifyArgs{{QStringLiteral("memoryReference"), address},
+                                       {QStringLiteral("count"), expectedLength}};
+                QJsonObject verifyRequest{{QStringLiteral("seq"), verifyId},
+                    {QStringLiteral("type"), QStringLiteral("request")},
+                    {QStringLiteral("command"), QStringLiteral("readMemory")},
+                    {QStringLiteral("arguments"), verifyArgs}};
+                const QByteArray verifyPayload = QJsonDocument(verifyRequest).toJson(QJsonDocument::Compact);
+                process_.write("Content-Length: " + QByteArray::number(verifyPayload.size()) + "\\r\\n\\r\\n" + verifyPayload);
+                pendingRequests_.insert(verifyId, QStringLiteral("verifyMemoryWrite:%1").arg(address));
+                memoryWriteExpected_.insert(verifyId, expectedBytes);
+                memoryWriteVerifyAddresses_.insert(verifyId, address);
+            }
+        }
+        if (command.startsWith(QStringLiteral("verifyMemoryWrite:"))) {
+            const QString address = memoryWriteVerifyAddresses_.take(requestId);
+            const QByteArray expectedBytes = memoryWriteExpected_.take(requestId);
+            const auto body = message.value(QStringLiteral("body")).toObject();
+            const QByteArray actualBytes = QByteArray::fromBase64(body.value(QStringLiteral("data")).toString().toLatin1());
+            const bool verified = !expectedBytes.isEmpty() && actualBytes == expectedBytes;
+            emit memoryWriteCompleted(address, verified, verified
+                ? QStringLiteral("%1 octet(s) écrits puis relus : contenu identique.").arg(actualBytes.size())
+                : QStringLiteral("Échec de vérification : les octets relus ne correspondent pas aux octets écrits."));
+            if (verified) emit memoryUpdated(address, actualBytes, true);
         }
         if (command.startsWith(QStringLiteral("registerWriteCommand:"))) {
             const QString name = registerWriteRequests_.value(requestId);
@@ -241,10 +276,19 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
             const QString result = message.value(QStringLiteral("body")).toObject()
                                        .value(QStringLiteral("result")).toString();
             auto match = QRegularExpression(QStringLiteral("0x[0-9a-fA-F]+")).match(result);
-            if (!match.hasMatch()) match = QRegularExpression(QStringLiteral("=\\s*([0-9]+)")).match(result);
-            if (!match.hasMatch()) match = QRegularExpression(QStringLiteral("^[0-9]+$")).match(result);
+            QString actualText;
+            if (match.hasMatch()) {
+                actualText = match.captured(0);
+            } else {
+                match = QRegularExpression(QStringLiteral("=\\s*([0-9]+)")).match(result);
+                if (match.hasMatch()) actualText = match.captured(1);
+                else {
+                    match = QRegularExpression(QStringLiteral("^\\s*([0-9]+)\\s*$")).match(result);
+                    if (match.hasMatch()) actualText = match.captured(1);
+                }
+            }
             bool actualOk = false;
-            const qulonglong actual = match.hasMatch() ? match.captured(0).toULongLong(&actualOk, 0) : 0;
+            const qulonglong actual = actualText.isEmpty() ? 0 : actualText.toULongLong(&actualOk, 0);
             const bool verified = expectedOk && actualOk && expected == actual;
             emit registerWriteCompleted(name, verified, verified
                 ? QStringLiteral("Registre modifié et relu : %1.").arg(match.captured(0))
@@ -378,6 +422,7 @@ void DebugAdapterClient::writeMemory(const QString& address, const QByteArray& b
     pendingRequests_.insert(id, QStringLiteral("writeMemory:%1").arg(address));
     memoryWriteRequests_.insert(id, address);
     memoryWriteLengths_.insert(id, bytes.size());
+    memoryWriteExpected_.insert(id, bytes);
 }
 void DebugAdapterClient::setRegisterValue(const QString& name, const QString& value) {
     static const QRegularExpression registerPattern(QStringLiteral("^[A-Za-z][A-Za-z0-9]*$"));
