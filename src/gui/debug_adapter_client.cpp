@@ -38,7 +38,7 @@ bool DebugAdapterClient::start(const QString& adapterPath, const QString& execut
     initializedEvent_ = false;
     launchResponse_ = false;
     process_.setProcessChannelMode(QProcess::SeparateChannels);
-    process_.start(adapterPath, {});
+    process_.start(adapterPath, QStringList{});
     if (!process_.waitForStarted(3000)) {
         emit outputLine(QStringLiteral("Impossible de démarrer LLDB-DAP : ") + process_.errorString());
         return false;
