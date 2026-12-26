@@ -11,8 +11,7 @@
 #include <unistd.h>
 #include <cerrno>
 #include <cstring>
-#include <sstream>
-#include <iomanip>
+#include <ctime>
 #include <thread>
 #include <chrono>
 
@@ -51,7 +50,8 @@ bool AndroidLocalDebugger::startProbe(QString& error) {
         if (::ptrace(PTRACE_TRACEME, 0, nullptr, nullptr) == -1)
             ::syscall(SYS_exit, 120);
         (void)::syscall(SYS_kill, ::syscall(SYS_getpid), SIGSTOP);
-        for (;;) (void)::syscall(SYS_pause);
+        const timespec delay{1, 0};
+        for (;;) (void)::syscall(SYS_nanosleep, &delay, nullptr);
     }
 
     pid_ = child;
