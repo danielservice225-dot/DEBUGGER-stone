@@ -139,7 +139,8 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
                 {QStringLiteral("program"), executablePath_},
                 {QStringLiteral("cwd"), QFileInfo(executablePath_).absolutePath()},
                 {QStringLiteral("args"), QJsonArray{}},
-                {QStringLiteral("stopOnEntry"), true}
+                {QStringLiteral("stopOnEntry"), true},
+                {QStringLiteral("commandEscapePrefix"), QStringLiteral("`")}
             });
             return;
         }
