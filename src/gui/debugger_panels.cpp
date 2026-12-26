@@ -1,0 +1,91 @@
+#include "debugger_panels.hpp"
+#include "debug_adapter_client.hpp"
+#include <QDockWidget>
+#include <QTableWidget>
+#include <QHeaderView>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QHBoxLayout>
+#include <QVBoxLayout>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QFileInfo>
+#include <QInputDialog>
+#include <QMessageBox>
+#include <QJsonObject>
+#include <QJsonArray>
+
+DebuggerPanels::DebuggerPanels(DebugAdapterClient* client, QMainWindow* window)
+    : QObject(window), client_(client), window_(window) {
+    auto makeDock = [window](const QString& title, Qt::DockWidgetArea area) {
+        auto* dock = new QDockWidget(title, window);
+        dock->setAllowedAreas(Qt::AllDockWidgetAreas);
+        window->addDockWidget(area, dock);
+        return dock;
+    };
+    auto* regsDock = makeDock("Registres CPU", Qt::RightDockWidgetArea);
+    registers_ = new QTableWidget(0, 3, regsDock);
+    registers_->setHorizontalHeaderLabels({"Registre", "Valeur", "Type"});
+    registers_->horizontalHeader()->setStretchLastSection(true);
+    registers_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    regsDock->setWidget(registers_);
+    auto* memoryDock = makeDock("Mémoire du processus", Qt::BottomDockWidgetArea);
+    auto* memoryPanel = new QWidget(memoryDock);
+    auto* memoryLayout = new QVBoxLayout(memoryPanel);
+    auto* memoryTools = new QHBoxLayout;
+    memoryAddress_ = new QLineEdit("0x0", memoryPanel);
+    auto* readButton = new QPushButton("Lire 256 octets", memoryPanel);
+    memoryTools->addWidget(new QLabel("Adresse :", memoryPanel));
+    memoryTools->addWidget(memoryAddress_);
+    memoryTools->addWidget(readButton);
+    memory_ = new QPlainTextEdit(memoryPanel);
+    memory_->setReadOnly(true);
+    memoryLayout->addLayout(memoryTools);
+    memoryLayout->addWidget(memory_);
+    memoryDock->setWidget(memoryPanel);
+    auto* bpDock = makeDock("Points d'arrêt source", Qt::BottomDockWidgetArea);
+    auto* bpPanel = new QWidget(bpDock);
+    auto* bpLayout = new QHBoxLayout(bpPanel);
+    auto* toggleButton = new QPushButton("Ajouter / retirer", bpPanel);
+    bpLayout->addWidget(toggleButton);
+    bpDock->setWidget(bpPanel);
+
+    connect(readButton, &QPushButton::clicked, this, [this] {
+        client_->readMemory(memoryAddress_->text().trimmed(), 256);
+    });
+    connect(toggleButton, &QPushButton::clicked, this, [this] {
+        bool ok = false;
+        const int line = QInputDialog::getInt(window_, "Point d'arrêt", "Numéro de ligne source :", 1, 1, 1000000, 1, &ok);
+        if (!ok) return;
+        const QString path = QFileDialog::getOpenFileName(window_, "Choisir le fichier source");
+        if (!path.isEmpty()) client_->toggleSourceBreakpoint(path, line);
+    });
+    connect(client_, &DebugAdapterClient::registersUpdated, this, [this](const QJsonArray& values) {
+        registers_->setRowCount(0);
+        for (const auto& item : values) {
+            const auto v = item.toObject();
+            const int row = registers_->rowCount();
+            registers_->insertRow(row);
+            registers_->setItem(row, 0, new QTableWidgetItem(v.value("name").toString()));
+            registers_->setItem(row, 1, new QTableWidgetItem(v.value("value").toString()));
+            registers_->setItem(row, 2, new QTableWidgetItem(v.value("type").toString()));
+        }
+        if (registers_->rowCount() == 0) registers_->setToolTip("Le moteur n'a pas fourni de variables de registre.");
+    });
+    connect(client_, &DebugAdapterClient::memoryUpdated, this, [this](const QString& address, const QByteArray& bytes, bool success) {
+        if (!success) { memory_->setPlainText("Lecture mémoire indisponible : processus non arrêté ou adresse refusée."); return; }
+        QString out = QString("Adresse %1 — %2 octets lus\n").arg(address).arg(bytes.size());
+        for (int i = 0; i < bytes.size(); i += 16) {
+            out += QString("%1  ").arg(i, 4, 16, QLatin1Char('0'));
+            const int end = qMin(i + 16, bytes.size());
+            for (int j = i; j < end; ++j) out += QString("%1 ").arg(static_cast<unsigned char>(bytes[j]), 2, 16, QLatin1Char('0'));
+            out += " |";
+            for (int j = i; j < end; ++j) { const unsigned char c = static_cast<unsigned char>(bytes[j]); out += (c >= 32 && c < 127) ? QChar(c) : QChar('.'); }
+            out += "|\n";
+        }
+        memory_->setPlainText(out);
+    });
+    connect(client_, &DebugAdapterClient::breakpointUpdated, window_, [window](const QString& text) {
+        window->statusBar()->showMessage(text, 5000);
+    });
+}

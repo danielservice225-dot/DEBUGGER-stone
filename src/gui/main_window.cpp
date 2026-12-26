@@ -4,6 +4,7 @@
 #include "debugger/hex_view.hpp"
 #ifndef Q_OS_ANDROID
 #include "debug_adapter_client.hpp"
+#include "debugger_panels.hpp"
 #endif
 
 #include <QComboBox>
@@ -69,10 +70,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
     auto* nativeDebuggerAction = debugMenu->addAction("Ouvrir x64dbg officiel (application externe)");
 #ifndef Q_OS_ANDROID
     debugAdapter_ = new DebugAdapterClient(this);
+    new DebuggerPanels(debugAdapter_, this);
     connect(debugAdapter_, &DebugAdapterClient::outputLine, this, [this](const QString& line) {
         output_->appendPlainText(line);
     });
     connect(debugAdapter_, &DebugAdapterClient::stateChanged, status_, &QLabel::setText);
+    auto* refreshRegistersAction = debugMenu->addAction("Actualiser les registres");
+    connect(refreshRegistersAction, &QAction::triggered, debugAdapter_, &DebugAdapterClient::refreshRegisters);
     auto* lldbLaunchAction = debugMenu->addAction("Démarrer un programme avec LLDB-DAP...");
     connect(lldbLaunchAction, &QAction::triggered, this, [this] {
         const QString adapter = QInputDialog::getText(this, "Adaptateur LLDB-DAP",

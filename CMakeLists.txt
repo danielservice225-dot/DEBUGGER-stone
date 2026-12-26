@@ -59,7 +59,7 @@ if(DEBUGGER_STONE_BUILD_GUI)
                 src/gui/main_window.cpp
                 src/gui/main_window.hpp
             )
-            target_sources(debugger-gui PRIVATE src/gui/debug_adapter_client.cpp src/gui/debug_adapter_client.hpp)
+            target_sources(debugger-gui PRIVATE src/gui/debug_adapter_client.cpp src/gui/debug_adapter_client.hpp src/gui/debugger_panels.cpp src/gui/debugger_panels.hpp)
         endif()
         target_link_libraries(debugger-gui PRIVATE debugger_core Qt6::Widgets)
         set_target_properties(debugger-gui PROPERTIES AUTOMOC ON)

@@ -1,6 +1,7 @@
 #include "debug_adapter_client.hpp"
 
 #include <QFileInfo>
+#include <QFileDialog>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QRegularExpression>
@@ -35,6 +36,7 @@ bool DebugAdapterClient::start(const QString& adapterPath, const QString& execut
     pendingRequests_.clear();
     sequence_ = 1;
     activeThreadId_ = 0;
+    activeFrameId_ = 0;
     initializedEvent_ = false;
     launchResponse_ = false;
     process_.setProcessChannelMode(QProcess::SeparateChannels);
@@ -153,6 +155,7 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
             emit outputLine(QStringLiteral("Pile d'appels : %1 frame(s)").arg(frames.size()));
             for (const auto& value : frames) {
                 const auto frame = value.toObject();
+                if (activeFrameId_ == 0) activeFrameId_ = frame.value(QStringLiteral("id")).toInt();
                 const auto source = frame.value(QStringLiteral("source")).toObject();
                 emit outputLine(QStringLiteral("#%1 0x%2 %3 — %4:%5")
                     .arg(frame.value(QStringLiteral("id")).toInt())
@@ -161,6 +164,31 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
                     .arg(source.value(QStringLiteral("path")).toString())
                     .arg(frame.value(QStringLiteral("line")).toInt()));
             }
+            if (!frames.isEmpty()) requestScopes(activeFrameId_);
+        }
+        if (command == QStringLiteral("scopes")) {
+            const auto scopes = message.value(QStringLiteral("body")).toObject().value(QStringLiteral("scopes")).toArray();
+            for (const auto& scopeValue : scopes) {
+                const auto scope = scopeValue.toObject();
+                if (scope.value(QStringLiteral("name")).toString().contains(QStringLiteral("register"), Qt::CaseInsensitive)) {
+                    const int ref = scope.value(QStringLiteral("variablesReference")).toInt();
+                    if (ref) requestVariables(ref);
+                }
+            }
+        }
+        if (command == QStringLiteral("variables")) {
+            const auto vars = message.value(QStringLiteral("body")).toObject().value(QStringLiteral("variables")).toArray();
+            emit registersUpdated(vars);
+        }
+        if (command.startsWith(QStringLiteral("readMemory:"))) {
+            const QString address = memoryRequests_.take(requestId);
+            const auto body = message.value(QStringLiteral("body")).toObject();
+            const QByteArray bytes = QByteArray::fromBase64(body.value(QStringLiteral("data")).toString().toLatin1());
+            emit memoryUpdated(address, bytes, true);
+        }
+        if (command == QStringLiteral("setBreakpoints")) {
+            emit breakpointUpdated(QStringLiteral("Réponse du moteur : %1 point(s) reconnu(s).")
+                .arg(message.value(QStringLiteral("body")).toObject().value(QStringLiteral("breakpoints")).toArray().size()));
         }
         if (command == QStringLiteral("continue") || command == QStringLiteral("next") ||
             command == QStringLiteral("stepIn") || command == QStringLiteral("stepOut"))
@@ -175,6 +203,7 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
         initializedEvent_ = true;
         if (launchResponse_) sendRequest(QStringLiteral("configurationDone"));
     } else if (event == QStringLiteral("stopped")) {
+        activeFrameId_ = 0;
         emit stateChanged(QStringLiteral("En pause"));
         emit outputLine(QStringLiteral("Arrêt : %1").arg(body.value(QStringLiteral("reason")).toString()));
         requestThreads();
@@ -188,6 +217,45 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
         emit outputLine(QStringLiteral("Événement thread : %1").arg(body.value(QStringLiteral("reason")).toString()));
         requestThreads();
     }
+}
+
+void DebugAdapterClient::requestScopes(int frameId) {
+    sendRequest(QStringLiteral("scopes"), {{QStringLiteral("frameId"), frameId}});
+}
+void DebugAdapterClient::requestVariables(int variablesReference) {
+    sendRequest(QStringLiteral("variables"), {{QStringLiteral("variablesReference"), variablesReference}});
+}
+
+void DebugAdapterClient::refreshRegisters() {
+    if (activeFrameId_) requestScopes(activeFrameId_);
+    else emit outputLine(QStringLiteral("Les registres sont disponibles uniquement lorsque le processus est arrêté."));
+}
+void DebugAdapterClient::readMemory(const QString& address, int count) {
+    if (!activeFrameId_ || count < 1 || count > 4096) {
+        emit memoryUpdated(address, {}, false);
+        return;
+    }
+    const int id = sequence_++;
+    QJsonObject args{{QStringLiteral("memoryReference"), address}, {QStringLiteral("count"), count}};
+    QJsonObject request{{QStringLiteral("seq"), id}, {QStringLiteral("type"), QStringLiteral("request")},
+        {QStringLiteral("command"), QStringLiteral("readMemory")}, {QStringLiteral("arguments"), args}};
+    const QByteArray payload = QJsonDocument(request).toJson(QJsonDocument::Compact);
+    process_.write("Content-Length: " + QByteArray::number(payload.size()) + "\r\n\r\n" + payload);
+    pendingRequests_.insert(id, QStringLiteral("readMemory:%1").arg(address));
+    memoryRequests_.insert(id, address);
+}
+void DebugAdapterClient::toggleSourceBreakpoint(const QString& sourcePath, int line) {
+    if (sourcePath.isEmpty() || line < 1) return;
+    auto& lines = sourceBreakpoints_[sourcePath];
+    if (lines.contains(line)) lines.remove(line); else lines.insert(line);
+    QJsonArray points;
+    QList<int> sorted = lines.values();
+    std::sort(sorted.begin(), sorted.end());
+    for (int value : sorted) points.append(QJsonObject{{QStringLiteral("line"), value}});
+    sendRequest(QStringLiteral("setBreakpoints"), {{QStringLiteral("source"), QJsonObject{{QStringLiteral("path"), sourcePath}}},
+        {QStringLiteral("breakpoints"), points}, {QStringLiteral("sourceModified"), false}});
+    emit breakpointUpdated(QStringLiteral("%1:%2 — %3").arg(sourcePath).arg(line)
+        .arg(lines.contains(line) ? QStringLiteral("activation demandée") : QStringLiteral("suppression demandée")));
 }
 
 void DebugAdapterClient::requestThreads() {

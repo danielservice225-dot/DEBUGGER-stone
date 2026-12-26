@@ -3,8 +3,11 @@
 #include <QObject>
 #include <QProcess>
 #include <QByteArray>
+#include <QSet>
 #include <QHash>
 #include <QJsonObject>
+#include <QJsonArray>
+#include <QByteArray>
 #include <QString>
 
 class DebugAdapterClient final : public QObject {
@@ -18,10 +21,16 @@ public:
     void stepInto();
     void stepOut();
     void stop();
+    void refreshRegisters();
+    void readMemory(const QString& address, int count = 256);
+    void toggleSourceBreakpoint(const QString& sourcePath, int line);
 
 signals:
     void outputLine(const QString& line);
     void stateChanged(const QString& state);
+    void registersUpdated(const QJsonArray& registers);
+    void memoryUpdated(const QString& address, const QByteArray& bytes, bool success);
+    void breakpointUpdated(const QString& message);
 
 private:
     void sendRequest(const QString& command, const QJsonObject& arguments = {});
@@ -29,11 +38,16 @@ private:
     void handleMessage(const QJsonObject& message);
     void requestThreads();
     void requestStackTrace(int threadId);
+    void requestScopes(int frameId);
+    void requestVariables(int variablesReference);
 
     QProcess process_;
     QByteArray inputBuffer_;
     int sequence_{1};
     int activeThreadId_{0};
+    int activeFrameId_{0};
+    QHash<int, QString> memoryRequests_;
+    QHash<QString, QSet<int>> sourceBreakpoints_;
     QString executablePath_;
     QHash<int, QString> pendingRequests_;
     bool initializedEvent_{false};
