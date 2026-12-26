@@ -102,19 +102,31 @@ try:
     response(launch_id)
     event("initialized")
     response(send("configurationDone"))
-    event("stopped")
+    entry_stop = event("stopped")
 
-    # LLDB-DAP thread IDs are target-assigned; never assume the first
-    # thread is ID 1. Query the live process before issuing thread-scoped
-    # requests, and use the ID returned by the adapter.
+    # Prefer the thread named by the stopped event; only fall back to a
+    # currently enumerated thread if the adapter omits stopped.threadId.
     threads = response(send("threads")).get("threads", [])
     if not threads:
         raise RuntimeError("LLDB-DAP reported no threads after entry stop")
-    thread_id = threads[0]["id"]
+    stopped_thread_id = entry_stop.get("threadId")
+    selected = next((thread for thread in threads
+                     if thread.get("id") == stopped_thread_id), None)
+    if selected is None:
+        selected = threads[0]
+    thread_id = selected["id"]
 
     # Verify a real source-level step before exercising breakpoints.
     response(send("next", {"threadId": thread_id}))
-    event("stopped", lambda body: body.get("reason") == "step")
+    step_stop = event("stopped", lambda body: body.get("reason") == "step")
+    stopped_thread_id = step_stop.get("threadId")
+    if stopped_thread_id is not None:
+        threads = response(send("threads")).get("threads", [])
+        selected = next((thread for thread in threads
+                         if thread.get("id") == stopped_thread_id), None)
+        if selected is None:
+            raise RuntimeError("Stopped event thread is absent from LLDB-DAP threads response")
+        thread_id = selected["id"]
     frame = response(send("stackTrace", {
         "threadId": thread_id, "startFrame": 0, "levels": 24
     }))["stackFrames"][0]
@@ -197,9 +209,17 @@ try:
     if not source_breakpoint.get("breakpoints") or not source_breakpoint["breakpoints"][0].get("verified"):
         raise RuntimeError("Source breakpoint not verified: " + repr(source_breakpoint))
     response(send("continue", {"threadId": thread_id}))
-    event("stopped", lambda body: body.get("reason") == "breakpoint")
+    breakpoint_stop = event("stopped", lambda body: body.get("reason") == "breakpoint")
 
-    thread_id = response(send("threads"))["threads"][0]["id"]
+    breakpoint_threads = response(send("threads")).get("threads", [])
+    if not breakpoint_threads:
+        raise RuntimeError("No live thread at source breakpoint")
+    stopped_thread_id = breakpoint_stop.get("threadId")
+    selected = next((thread for thread in breakpoint_threads
+                     if thread.get("id") == stopped_thread_id), None)
+    if selected is None:
+        selected = breakpoint_threads[0]
+    thread_id = selected["id"]
     frame = response(send("stackTrace", {
         "threadId": thread_id, "startFrame": 0, "levels": 8
     }))["stackFrames"][0]
