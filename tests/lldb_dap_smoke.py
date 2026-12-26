@@ -107,12 +107,24 @@ try:
     )
     if not registers_scope:
         raise RuntimeError("No Registers scope: " + repr([s.get("name") for s in scopes]))
-    registers = response(send("variables", {
+    register_groups = response(send("variables", {
         "variablesReference": registers_scope["variablesReference"]
     }))["variables"]
+    general_registers = next(
+        (item for item in register_groups
+         if item.get("name", "").lower() in ("general purpose registers", "general registers")
+         and item.get("variablesReference", 0) > 0), None
+    )
+    if general_registers:
+        registers = response(send("variables", {
+            "variablesReference": general_registers["variablesReference"]
+        }))["variables"]
+    else:
+        registers = register_groups
     register = next((item for item in registers if item.get("name", "").lower() == "rax"), None)
     if not register:
-        raise RuntimeError("No RAX register in LLDB scope: " + repr([v.get("name") for v in registers]))
+        raise RuntimeError("No RAX register after expanding LLDB groups: " +
+                           repr([v.get("name") for v in registers]))
 
     register_name = register["name"]
     original_text = register["value"].split()[0]
