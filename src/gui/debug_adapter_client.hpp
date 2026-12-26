@@ -55,6 +55,7 @@ private:
     QHash<int, QString> memoryWriteRequests_;
     QHash<int, int> memoryWriteLengths_;
     QHash<int, QString> registerWriteRequests_;
+    QHash<int, QString> registerWriteExpected_;
     int registerScopeReference_{0};
     QJsonObject adapterCapabilities_;
     QJsonArray dataBreakpoints_;
