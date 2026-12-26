@@ -434,8 +434,10 @@ void DebugAdapterClient::readMemory(const QString& address, int count) {
 }
 
 void DebugAdapterClient::writeMemory(const QString& address, const QByteArray& bytes) {
-    if (!adapterCapabilities_.value(QStringLiteral("supportsWriteMemoryRequest")).toBool()) {
-        emit memoryWriteCompleted(address, false, QStringLiteral("LLDB-DAP ne déclare pas supportsWriteMemoryRequest."));
+    if (!adapterCapabilities_.value(QStringLiteral("supportsWriteMemoryRequest")).toBool() ||
+        !adapterCapabilities_.value(QStringLiteral("supportsReadMemoryRequest")).toBool()) {
+        emit memoryWriteCompleted(address, false,
+            QStringLiteral("Écriture refusée : LLDB-DAP doit prendre en charge writeMemory et readMemory pour vérifier le résultat."));
         return;
     }
     if (!activeFrameId_ || address.trimmed().isEmpty() || bytes.isEmpty() || bytes.size() > 4096) {
