@@ -17,6 +17,8 @@ PORT="${3:-5039}"
 
 command -v adb >/dev/null 2>&1 || { echo "adb is required (Android platform-tools)." >&2; exit 1; }
 adb get-state >/dev/null 2>&1 || { echo "No authorized Android device. Check USB debugging and adb devices." >&2; exit 1; }
+ABI_LIST="$(adb shell getprop ro.product.cpu.abilist 2>/dev/null | tr -d '\\r')"
+[[ "$ABI_LIST" == *"arm64-v8a"* ]] || { echo "Connected device is not ARM64 (reported ABIs: $ABI_LIST)." >&2; exit 1; }
 
 NDK_ROOT="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
 if [[ -z "$NDK_ROOT" && -n "${ANDROID_HOME:-}" ]]; then
@@ -49,13 +51,17 @@ fi
   echo "No process PID found for $PACKAGE. Launch the app or pass its PID explicitly." >&2
   exit 1
 }
+adb shell run-as "$PACKAGE" kill -0 "$PID" >/dev/null 2>&1 || {
+  echo "PID $PID is not accessible with the target application's UID. Check the package and PID." >&2
+  exit 1
+}
 
 REMOTE_TMP="/data/local/tmp/debugger-stone-lldb-server"
 APP_DIR="files/debugger-stone-lldb"
 REMOTE_APP="$APP_DIR/lldb-server"
 
 echo "Using NDK server: $SERVER"
-echo "Target package: $PACKAGE (PID $PID)"
+echo "Target package: $PACKAGE (PID $PID; ABI: $ABI_LIST)"
 adb push "$SERVER" "$REMOTE_TMP" >/dev/null
 adb shell chmod 755 "$REMOTE_TMP"
 adb shell run-as "$PACKAGE" mkdir -p "$APP_DIR"
