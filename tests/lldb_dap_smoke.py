@@ -34,7 +34,7 @@ def receive(timeout=20):
         if not byte:
             raise RuntimeError("LLDB-DAP closed stdout")
         header.extend(byte)
-    match = re.search(rb"Content-Length:\\s*(\\d+)", header, re.I)
+    match = re.search(rb"Content-Length:\s*(\d+)", header, re.I)
     if not match:
         raise RuntimeError("Invalid DAP header: " + repr(bytes(header)))
     remaining = int(match.group(1))
@@ -72,7 +72,7 @@ def event(name, predicate=lambda body: True, timeout=25):
     raise RuntimeError("Missing event " + name)
 
 def numeric_value(text):
-    match = re.search(r"0x[0-9a-fA-F]+|\\b[0-9]+\\b", text)
+    match = re.search(r"0x[0-9a-fA-F]+|\b[0-9]+\b", text)
     if not match:
         raise RuntimeError("Cannot parse numeric register value: " + repr(text))
     return int(match.group(0), 0)
