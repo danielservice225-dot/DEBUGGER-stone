@@ -18,6 +18,7 @@ private slots:
     void openFile();
     void disassembleFile();
     void showHexView();
+    void launchNativeDebugger();
 private:
     QString currentPath_;
     QComboBox* architecture_;

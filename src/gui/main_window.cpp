@@ -4,6 +4,10 @@
 #include "debugger/hex_view.hpp"
 
 #include <QComboBox>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QProcess>
 #include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -56,6 +60,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
 
     auto* fileMenu = menuBar()->addMenu("&Fichier");
     auto* openAction = fileMenu->addAction("&Ouvrir...");
+    auto* debugMenu = menuBar()->addMenu("&Débogage");
+    auto* nativeDebuggerAction = debugMenu->addAction("Lancer avec le moteur x64dbg");
+    connect(nativeDebuggerAction, &QAction::triggered, this, &MainWindow::launchNativeDebugger);
     connect(openAction, &QAction::triggered, this, &MainWindow::openFile);
     connect(disassembleButton, &QPushButton::clicked, this, &MainWindow::disassembleFile);
     connect(hexButton, &QPushButton::clicked, this, &MainWindow::showHexView);
@@ -196,4 +203,31 @@ void MainWindow::disassembleFile() {
     } catch (const std::exception& e) {
         QMessageBox::critical(this, "Désassemblage impossible", e.what());
     }
+}
+
+void MainWindow::launchNativeDebugger() {
+#ifdef Q_OS_WIN
+    const QString appDirectory = QCoreApplication::applicationDirPath();
+    const QString debuggerPath = QDir(appDirectory).filePath("tools/x64dbg/x64dbg.exe");
+    if (!QFileInfo::exists(debuggerPath)) {
+        QMessageBox::warning(this, "x64dbg indisponible",
+            "Le moteur officiel x64dbg n'est pas présent dans cette installation. "
+            "Téléchargez l'artefact Windows complet généré par GitHub Actions.");
+        return;
+    }
+
+    QStringList arguments;
+    if (!currentPath_.isEmpty())
+        arguments.push_back(QDir::toNativeSeparators(currentPath_));
+    if (!QProcess::startDetached(debuggerPath, arguments, QFileInfo(debuggerPath).absolutePath())) {
+        QMessageBox::critical(this, "Démarrage impossible",
+            "Windows n'a pas pu démarrer le moteur x64dbg.");
+        return;
+    }
+    status_->setText("Moteur x64dbg lancé");
+#else
+    QMessageBox::information(this, "Moteur x64dbg",
+        "Le moteur x64dbg officiel est un débogueur Windows. "
+        "Cette action sera remplacée par un backend natif sur cette plateforme.");
+#endif
 }

@@ -2,7 +2,7 @@ name: Build and test
 
 on:
   push:
-    branches: [main]
+    branches: [main, port/x64dbg-cross-platform]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -39,8 +39,48 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
 
+
+  x64dbg-windows-x64:
+    name: Official x64dbg GUI and engine (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Verify pinned x64dbg source
+        shell: pwsh
+        run: |
+          $expected = "e77968e1d34efdda59ca50260a4d1dcfdfbca5fa"
+          $actual = (git -C vendor/x64dbg rev-parse HEAD).Trim()
+          if ($actual -ne $expected) { throw "Unexpected x64dbg source revision: $actual" }
+      - name: Set up Visual Studio x64 toolchain
+        uses: TheMrMilchmann/setup-msvc-dev@79dac248aac9d0059f86eae9d8b5bfab4e95e97c
+        with:
+          arch: x64
+      - name: Build official x64dbg GUI and engine
+        shell: pwsh
+        run: |
+          cmake -S vendor/x64dbg -B build-x64dbg -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_UNITY_BUILD=ON -DCMAKE_UNITY_BUILD_BATCH_SIZE=6 -DX64DBG_RELEASE=OFF
+          if ($LASTEXITCODE -ne 0) { throw "x64dbg CMake configuration failed" }
+          cmake --build build-x64dbg --parallel
+          if ($LASTEXITCODE -ne 0) { throw "x64dbg compilation failed" }
+      - name: Verify native debugger output
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path vendor/x64dbg/bin -Filter x64dbg.exe -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "x64dbg.exe was not produced in vendor/x64dbg/bin" }
+          Write-Host "Verified: $($exe.FullName)"
+      - name: Upload native x64dbg runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: x64dbg-upstream-windows-x64
+          path: vendor/x64dbg/bin/
+          if-no-files-found: error
+          retention-days: 14
   windows-gui:
-    name: Windows 11 x64 - Qt GUI and installer
+    name: Windows 11 x64 - Qt GUI, x64dbg and installer
+    needs: x64dbg-windows-x64
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,6 +120,20 @@ jobs:
           if (-not (Test-Path $deploy)) { throw "windeployqt.exe introuvable: $deploy" }
           & $deploy --release --compiler-runtime --dir $package $exe
           if ($LASTEXITCODE -ne 0) { throw "windeployqt a échoué avec le code $LASTEXITCODE" }
+      - name: Add official x64dbg runtime to DEBUGGER-stone
+        uses: actions/download-artifact@v4
+        with:
+          name: x64dbg-upstream-windows-x64
+          path: package-windows/tools/x64dbg
+      - name: Verify bundled x64dbg executable
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE "package-windows/tools/x64dbg/x64dbg.exe"
+          if (-not (Test-Path $exe)) {
+            Get-ChildItem package-windows/tools/x64dbg -Recurse -File | Select-Object -ExpandProperty FullName
+            throw "The official x64dbg executable is missing from the package."
+          }
+          Write-Host "Bundled x64dbg: $exe"
       - name: Create Windows installer
         shell: pwsh
         run: |
