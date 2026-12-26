@@ -61,9 +61,9 @@ DebuggerPanels::DebuggerPanels(DebugAdapterClient* client, QMainWindow* window)
             const QString bytes = instruction.value("instructionBytes").toString();
             const QString text = instruction.value("instruction").toString();
             const QString symbol = instruction.value("symbol").toString();
-            output += QString("%1  %-24 %2").arg(address, -18).arg(bytes, -24).arg(text);
+            output += QString("%1  %2  %3").arg(address, -18).arg(bytes, -24).arg(text);
             if (!symbol.isEmpty()) output += QString("  ; %1").arg(symbol);
-            output += "\\n";
+            output += "\n";
         }
         liveDisassembly->setPlainText(output.isEmpty()
             ? "Aucune instruction retournée. Vérifier la pause du processus et la capacité DAP supportsDisassembleRequest."
