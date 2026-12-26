@@ -28,13 +28,10 @@ QString systemError(const char* operation) {
 
 AndroidLocalDebugger::~AndroidLocalDebugger() {
     if (pid_ > 0) {
-        if (stopped_) {
-            (void)::ptrace(PTRACE_DETACH, pid_, nullptr, nullptr);
-        } else {
-            (void)::kill(pid_, SIGKILL);
-        }
+        if (stopped_) (void)::ptrace(PTRACE_KILL, pid_, nullptr, nullptr);
+        else (void)::kill(pid_, SIGKILL);
         int status = 0;
-        (void)::waitpid(pid_, &status, WNOHANG);
+        while (::waitpid(pid_, &status, 0) < 0 && errno == EINTR) {}
     }
 }
 
@@ -121,11 +118,18 @@ bool AndroidLocalDebugger::stop(QString& error) {
 
 bool AndroidLocalDebugger::detach(QString& error) {
     if (pid_ <= 0) return true;
-    if (stopped_ && ::ptrace(PTRACE_DETACH, pid_, nullptr, nullptr) == -1) {
-        error = systemError("PTRACE_DETACH");
-        return false;
+    if (stopped_) {
+        // The backend owns a disposable test child, not an external target.
+        // Terminate it on detach so no background probe is left running.
+        if (::ptrace(PTRACE_DETACH, pid_, nullptr, reinterpret_cast<void*>(static_cast<std::uintptr_t>(SIGTERM))) == -1) {
+            error = systemError("PTRACE_DETACH");
+            return false;
+        }
+    } else {
+        (void)::kill(pid_, SIGTERM);
     }
-    if (!stopped_) (void)::kill(pid_, SIGTERM);
+    int status = 0;
+    while (::waitpid(pid_, &status, 0) < 0 && errno == EINTR) {}
     pid_ = -1;
     stopped_ = false;
     return true;
