@@ -100,7 +100,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
             QLineEdit::Normal, "lldb-dap").trimmed();
         if (adapter.isEmpty()) return;
         const QString symbols = QFileDialog::getOpenFileName(this, "Binaire ELF local pour les symboles (facultatif)");
-        
+        const QString script = QFileDialog::getOpenFileName(this, "Sélectionner android-lldb-attach.sh",
+            QDir::currentPath(), "Script Bash (*.sh);;Tous les fichiers (*)");
+        if (script.isEmpty()) return;
+
         QProcess helper;
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
         if (!ndk.isEmpty()) environment.insert("ANDROID_NDK_HOME", QDir::toNativeSeparators(ndk));
