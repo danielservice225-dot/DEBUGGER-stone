@@ -53,6 +53,7 @@ private:
     int activeFrameId_{0};
     QHash<int, QString> memoryRequests_;
     QHash<int, QString> memoryWriteRequests_;
+    QHash<int, int> memoryWriteLengths_;
     QHash<int, QString> registerWriteRequests_;
     int registerScopeReference_{0};
     QJsonObject adapterCapabilities_;

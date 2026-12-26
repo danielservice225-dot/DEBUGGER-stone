@@ -195,7 +195,12 @@ void DebugAdapterClient::handleMessage(const QJsonObject& message) {
         }
         if (command.startsWith(QStringLiteral("writeMemory:"))) {
             const QString address = memoryWriteRequests_.take(requestId);
-            emit memoryWriteCompleted(address, true, QStringLiteral("Écriture confirmée par LLDB-DAP."));
+            const int expected = memoryWriteLengths_.take(requestId);
+            const int written = message.value(QStringLiteral("body")).toObject().value(QStringLiteral("bytesWritten")).toInt();
+            const bool complete = written == expected;
+            emit memoryWriteCompleted(address, complete, complete
+                ? QStringLiteral("%1 octet(s) écrits et confirmés par LLDB-DAP.").arg(written)
+                : QStringLiteral("Écriture partielle : %1/%2 octets.").arg(written).arg(expected));
         }
         if (command.startsWith(QStringLiteral("setVariable:"))) {
             const QString name = registerWriteRequests_.take(requestId);
@@ -261,6 +266,11 @@ void DebugAdapterClient::refreshRegisters() {
     else emit outputLine(QStringLiteral("Les registres sont disponibles uniquement lorsque le processus est arrêté."));
 }
 void DebugAdapterClient::readMemory(const QString& address, int count) {
+    if (!adapterCapabilities_.value(QStringLiteral("supportsReadMemoryRequest")).toBool()) {
+        emit memoryUpdated(address, {}, false);
+        emit outputLine(QStringLiteral("LLDB-DAP ne déclare pas supportsReadMemoryRequest."));
+        return;
+    }
     if (!activeFrameId_ || count < 1 || count > 4096) {
         emit memoryUpdated(address, {}, false);
         return;
@@ -276,6 +286,10 @@ void DebugAdapterClient::readMemory(const QString& address, int count) {
 }
 
 void DebugAdapterClient::writeMemory(const QString& address, const QByteArray& bytes) {
+    if (!adapterCapabilities_.value(QStringLiteral("supportsWriteMemoryRequest")).toBool()) {
+        emit memoryWriteCompleted(address, false, QStringLiteral("LLDB-DAP ne déclare pas supportsWriteMemoryRequest."));
+        return;
+    }
     if (!activeFrameId_ || address.trimmed().isEmpty() || bytes.isEmpty() || bytes.size() > 4096) {
         emit memoryWriteCompleted(address, false, QStringLiteral("Écriture refusée : session en pause, adresse valide et 1 à 4096 octets requis."));
         return;
@@ -290,8 +304,13 @@ void DebugAdapterClient::writeMemory(const QString& address, const QByteArray& b
     process_.write("Content-Length: " + QByteArray::number(payload.size()) + "\r\n\r\n" + payload);
     pendingRequests_.insert(id, QStringLiteral("writeMemory:%1").arg(address));
     memoryWriteRequests_.insert(id, address);
+    memoryWriteLengths_.insert(id, bytes.size());
 }
 void DebugAdapterClient::setRegisterValue(const QString& name, const QString& value) {
+    if (!adapterCapabilities_.value(QStringLiteral("supportsSetVariable")).toBool()) {
+        emit registerWriteCompleted(name, false, QStringLiteral("LLDB-DAP ne déclare pas supportsSetVariable."));
+        return;
+    }
     if (!registerScopeReference_ || name.trimmed().isEmpty() || value.trimmed().isEmpty()) {
         emit registerWriteCompleted(name, false, QStringLiteral("Scope Registers indisponible ou valeur vide."));
         return;
