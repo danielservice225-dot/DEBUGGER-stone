@@ -42,6 +42,34 @@ DebuggerPanels::DebuggerPanels(DebugAdapterClient* client, QMainWindow* window)
     modules_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     modulesDock->setWidget(modules_);
 
+    auto* disassemblyDock = makeDock("Désassemblage du processus", Qt::BottomDockWidgetArea);
+    auto* disassemblyPanel = new QWidget(disassemblyDock);
+    auto* disassemblyLayout = new QVBoxLayout(disassemblyPanel);
+    auto* disassemblyButton = new QPushButton("Désassembler depuis le pointeur d'instruction", disassemblyPanel);
+    auto* liveDisassembly = new QPlainTextEdit(disassemblyPanel);
+    liveDisassembly->setReadOnly(true);
+    liveDisassembly->setLineWrapMode(QPlainTextEdit::NoWrap);
+    disassemblyLayout->addWidget(disassemblyButton);
+    disassemblyLayout->addWidget(liveDisassembly);
+    disassemblyDock->setWidget(disassemblyPanel);
+    connect(disassemblyButton, &QPushButton::clicked, client_, &DebugAdapterClient::requestLiveDisassembly);
+    connect(client_, &DebugAdapterClient::liveDisassemblyUpdated, liveDisassembly, [liveDisassembly](const QJsonArray& instructions) {
+        QString output;
+        for (const auto& value : instructions) {
+            const QJsonObject instruction = value.toObject();
+            const QString address = instruction.value("address").toString();
+            const QString bytes = instruction.value("instructionBytes").toString();
+            const QString text = instruction.value("instruction").toString();
+            const QString symbol = instruction.value("symbol").toString();
+            output += QString("%1  %-24 %2").arg(address, -18).arg(bytes, -24).arg(text);
+            if (!symbol.isEmpty()) output += QString("  ; %1").arg(symbol);
+            output += "\\n";
+        }
+        liveDisassembly->setPlainText(output.isEmpty()
+            ? "Aucune instruction retournée. Vérifier la pause du processus et la capacité DAP supportsDisassembleRequest."
+            : output);
+    });
+
     auto* memoryDock = makeDock("Mémoire du processus", Qt::BottomDockWidgetArea);
     auto* memoryPanel = new QWidget(memoryDock);
     auto* memoryLayout = new QVBoxLayout(memoryPanel);
