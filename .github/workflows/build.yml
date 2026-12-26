@@ -440,8 +440,11 @@ jobs:
           mkdir -p portable-android
           cp "${{ steps.apk.outputs.path }}" portable-android/DEBUGGER-stone-Android-arm64.apk
           cp docs/ANDROID_LLDB_REMOTE_DEBUGGING.md portable-android/ANDROID-DEBUGGING-NOTES.txt
-          printf '%s\n' 'Install the APK on an ARM64 Android device. This build is not certified by a physical Redmi 14C attach test.' > portable-android/README.txt
-          (cd portable-android && sha256sum *.apk > SHA256SUMS)
+          cp tools/android-lldb-attach.sh portable-android/android-lldb-attach.sh
+          cp android-lldb-server/lldb-server portable-android/lldb-server-arm64
+          chmod 755 portable-android/android-lldb-attach.sh portable-android/lldb-server-arm64
+          printf '%s\n' 'Android ARM64 package: APK + host-side ADB helper + ARM64 lldb-server.' 'The APK is not a standalone on-device LLDB debugger; remote attach requires a debuggable target app and a desktop host with adb, NDK and lldb-dap.' 'Physical Redmi 14C attach is not yet certified.' > portable-android/README.txt
+          (cd portable-android && sha256sum *.apk lldb-server-arm64 android-lldb-attach.sh > SHA256SUMS)
           zip -r DEBUGGER-stone-Android-arm64.zip portable-android
       - name: Upload portable Android ZIP
         uses: actions/upload-artifact@v4
