@@ -141,12 +141,29 @@ jobs:
           test -d "$APP"
           MACDEPLOYQT="$(find "$QT_ROOT_DIR" -type f -name macdeployqt -perm -u+x -print -quit)"
           test -n "$MACDEPLOYQT"
-          "$MACDEPLOYQT" "$APP" -dmg -dmg-volume-name "DEBUGGER-stone"
+          "$MACDEPLOYQT" "$APP" -dmg
           ditto -c -k --sequesterRsrc --keepParent "$APP" DEBUGGER-stone-macOS.zip
           shasum -a 256 DEBUGGER-stone-macOS.zip > DEBUGGER-stone-macOS.zip.sha256
           DMG="$(find build-macos -maxdepth 1 -type f -name '*.dmg' -print -quit)"
           test -n "$DMG"
           cp "$DMG" DEBUGGER-stone-macOS.dmg
+      - name: Mount and verify macOS DMG
+        shell: bash
+        run: |
+          DMG="$(find build-macos -maxdepth 1 -type f -name '*.dmg' -print -quit)"
+          test -n "$DMG"
+          MOUNT_POINT="$(mktemp -d)"
+          hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$MOUNT_POINT"
+          APP_IN_DMG="$(find "$MOUNT_POINT" -maxdepth 3 -type d -name '*.app' -print -quit)"
+          if [ -z "$APP_IN_DMG" ]; then
+            hdiutil detach "$MOUNT_POINT" -quiet || true
+            echo "Aucun bundle .app trouvé dans le DMG." >&2
+            exit 1
+          fi
+          test -x "$APP_IN_DMG/Contents/MacOS/debugger-gui"
+          hdiutil detach "$MOUNT_POINT" -quiet
+          echo "DMG monté et bundle applicatif vérifié: $APP_IN_DMG"
+
       - name: Upload macOS distribution
         uses: actions/upload-artifact@v4
         with:
@@ -310,6 +327,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "La création de l'installateur a échoué" }
           Compress-Archive -Path package-windows -DestinationPath DEBUGGER-stone-Windows-x64.zip -Force
           (Get-FileHash DEBUGGER-stone-Windows-x64.zip -Algorithm SHA256).Hash.ToLower() + '  DEBUGGER-stone-Windows-x64.zip' | Set-Content DEBUGGER-stone-Windows-x64.zip.sha256
+      - name: Install-test Windows installer in isolated runner
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:GITHUB_WORKSPACE "installer-output\DEBUGGER-stone-Setup-Windows-x64.exe"
+          if (-not (Test-Path $setup)) { throw "Installateur Windows absent: $setup" }
+          $testRoot = Join-Path $env:RUNNER_TEMP "DEBUGGER-stone-install-test"
+          $process = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/DIR=$testRoot") -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installation silencieuse échouée: code $($process.ExitCode)" }
+          $installedExe = Join-Path $testRoot "debugger-gui.exe"
+          if (-not (Test-Path $installedExe)) { throw "debugger-gui.exe absent après installation: $testRoot" }
+          $qtPlatform = Join-Path $testRoot "platforms\qwindows.dll"
+          if (-not (Test-Path $qtPlatform)) { throw "Plugin Qt qwindows.dll absent de l'installation" }
+          Write-Host "Installateur validé: fichiers et runtime Qt présents dans $testRoot"
+          $app = Start-Process -FilePath $installedExe -PassThru
+          Start-Sleep -Seconds 5
+          if ($app.HasExited -and $app.ExitCode -ne 0) { throw "L'application installée s'est arrêtée avec le code $($app.ExitCode)" }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+          Write-Host "Smoke test GUI réussi: l'application installée démarre."
+
       - name: Upload Windows 11 x64 installer
         uses: actions/upload-artifact@v4
         with:
