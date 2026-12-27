@@ -104,3 +104,13 @@ The desktop LLDB-DAP client now sends real DAP requests for:
 - LLDB data watchpoints through `dataBreakpointInfo` and `setDataBreakpoints`, only when the adapter advertises the required capabilities and verifies the request. A verified data watchpoint is not, by itself, proof that every platform uses a hardware debug register; hardware behavior depends on LLDB's backend, target architecture and available debug resources.
 
 A Linux CI integration job builds a small debug-symbol demonstration program and exercises LLDB-DAP launch, stop, threads, stack, register enumeration and native register-write/read-back, a verified source breakpoint, memory read/write/read-back, then installs a data breakpoint and requires the process to stop because the watched memory is written. This is a real-process integration test for the CI runner architecture only; it does not prove hardware watchpoint support on every OS/CPU. Run `python tools/x64dbg_parity_audit.py --format markdown` to compare the application source against the official x64dbg feature list; source presence is reported separately from runtime test evidence.
+
+
+## Native live-debugging backend (experimental)
+
+The project also contains a native x86-64 live-debugging backend:
+- Linux x86-64: ptrace, process launch, software breakpoints, register inspection, memory read/write with read-back verification, continue and stepping.
+- Windows x64: Windows Debug API, process launch, software breakpoints, register inspection, memory read/write, continue and stepping.
+- The backend is exposed through include/debugger/live_session.hpp and is covered by debugger-live-tests on supported CI runners.
+
+This native backend is intentionally separate from the Qt GUI LLDB-DAP client. It is not a replacement for LLDB-DAP, does not yet provide general attach-to-process, hardware breakpoints or complete multithreaded debugging, and is not available for macOS or Android. A successful CI build/test is not equivalent to validation on every physical target machine. Windows live tests must pass in GitHub Actions before the Windows engine is considered runtime-validated.
