@@ -1,7 +1,6 @@
 #include "android_local_debugger.hpp"
 
 #if defined(Q_OS_ANDROID) && defined(__aarch64__)
-#include <asm/ptrace.h>
 #include <elf.h>
 #include <sys/ptrace.h>
 #include <sys/uio.h>
@@ -16,6 +15,12 @@
 #include <chrono>
 
 namespace {
+struct AndroidArm64UserRegs {
+    std::uint64_t regs[31];
+    std::uint64_t sp;
+    std::uint64_t pc;
+    std::uint64_t pstate;
+};
 volatile std::uint64_t g_probe_value = 0x1122334455667788ULL;
 
 QString systemError(const char* operation) {
@@ -137,7 +142,7 @@ bool AndroidLocalDebugger::detach(QString& error) {
 
 QString AndroidLocalDebugger::registers(QString& error) const {
     if (pid_ <= 0 || !stopped_) { error = "Les registres sont lisibles uniquement lorsque la cible est arrêtée."; return {}; }
-    user_pt_regs regs{};
+    AndroidArm64UserRegs regs{};
     iovec io{&regs, sizeof(regs)};
     if (::ptrace(PTRACE_GETREGSET, pid_, reinterpret_cast<void*>(NT_PRSTATUS), &io) == -1) {
         error = systemError("PTRACE_GETREGSET");
