@@ -114,3 +114,8 @@ The project also contains a native x86-64 live-debugging backend:
 - The backend is exposed through include/debugger/live_session.hpp and is covered by debugger-live-tests on supported CI runners.
 
 This native backend is intentionally separate from the Qt GUI LLDB-DAP client. It is not a replacement for LLDB-DAP, does not yet provide general attach-to-process, hardware breakpoints or complete multithreaded debugging, and is not available for macOS or Android. A successful CI build/test is not equivalent to validation on every physical target machine. Windows live tests must pass in GitHub Actions before the Windows engine is considered runtime-validated.
+
+
+## Static analysis tools
+
+The analysis menu provides ASCII string extraction, direct-call target discovery, and byte-pattern search with `??` wildcards. Search results distinguish file offsets from virtual addresses. These are heuristic static-analysis results, not proof that every function or reference in a binary has been identified. The Android interface exposes the same read-only analysis actions; this does not enable debugging of arbitrary Android applications.
