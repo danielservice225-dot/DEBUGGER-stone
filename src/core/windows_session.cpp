@@ -73,6 +73,11 @@ void LiveSession::kill() {
                 closeFile(e.u.CreateProcessInfo.hProcess);
             } else if (e.dwDebugEventCode == CREATE_THREAD_DEBUG_EVENT) {
                 closeFile(e.u.CreateThread.hThread);
+            } else if (e.dwDebugEventCode == EXIT_THREAD_DEBUG_EVENT) {
+                if (auto it = threads_.find(e.dwThreadId); it != threads_.end()) {
+                    closeFile(static_cast<HANDLE>(it->second));
+                    threads_.erase(it);
+                }
             } else if (e.dwDebugEventCode == LOAD_DLL_DEBUG_EVENT) {
                 closeFile(e.u.LoadDll.hFile);
             }
@@ -108,7 +113,8 @@ bool LiveSession::next(unsigned timeoutMs) {
     case CREATE_THREAD_DEBUG_EVENT: threads_[tid_] = e.u.CreateThread.hThread; break;
     case EXIT_THREAD_DEBUG_EVENT:
         if (auto it = threads_.find(tid_); it != threads_.end()) {
-            if (it->second != thread_) closeFile(static_cast<HANDLE>(it->second));
+            if (it->second == thread_) thread_ = nullptr;
+            closeFile(static_cast<HANDLE>(it->second));
             threads_.erase(it);
         }
         break;
