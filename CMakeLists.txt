@@ -17,6 +17,7 @@ add_library(debugger_core
     src/core/hex_view.cpp
     src/core/disassembler.cpp
     src/core/binary_parser.cpp
+    src/core/analysis.cpp
 )
 target_include_directories(debugger_core PUBLIC \${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(debugger_core PUBLIC cxx_std_20)
@@ -76,6 +77,9 @@ if(DEBUGGER_STONE_BUILD_TESTS)
     add_executable(debugger-core-tests tests/core_tests.cpp)
     target_link_libraries(debugger-core-tests PRIVATE debugger_core)
     add_test(NAME debugger-core-tests COMMAND debugger-core-tests)
+    add_executable(debugger-analysis-tests tests/analysis_tests.cpp)
+    target_link_libraries(debugger-analysis-tests PRIVATE debugger_core)
+    add_test(NAME debugger-analysis-tests COMMAND debugger-analysis-tests)
     if(STONE_LIVE)
         add_executable(debugger-live-tests tests/live_tests.cpp)
         target_link_libraries(debugger-live-tests PRIVATE debugger_core)
