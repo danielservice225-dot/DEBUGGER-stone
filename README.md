@@ -44,6 +44,16 @@ To build locally, install Qt 6.8.2 for Android, Android SDK platform 35, build-t
       -DDEBUGGER_STONE_BUILD_TESTS=OFF
     cmake --build build-android --target debugger-gui --parallel
 
+## Android validation status (honest current state)
+
+The Android local-debugging controls are an unvalidated prototype. The following status is shown in the Android application itself:
+
+- **Compilation Android of these modifications:** not tested / not yet verified by a successful Android build.
+- **Memory read and write on a physical phone:** not tested on the Redmi 14C or another physical Android device.
+- **Shizuku integration and debugging other authorized applications:** to be developed; not implemented.
+
+The current ptrace code is only an attempted child-process probe. Its presence in the source or menu is not evidence that it compiles, runs, or can inspect another application. Do not treat Android live debugging as a supported feature until the Android build and physical-device test matrix have passed.
+
 ## CLI
 
     debugger-cli ./program --disasm x64
