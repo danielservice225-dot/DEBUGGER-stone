@@ -25,6 +25,8 @@
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QMenu>
+#include <QToolButton>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QStatusBar>
@@ -65,6 +67,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
     tools->addWidget(sections_);
     tools->addWidget(disassembleButton);
     tools->addWidget(hexButton);
+    auto* analysisButton = new QToolButton(central);
+    analysisButton->setText("Analyse");
+    analysisButton->setPopupMode(QToolButton::InstantPopup);
+    auto* analysisMenu = new QMenu(analysisButton);
+    analysisMenu->addAction("Extraire les chaînes", this, &MainWindow::showStrings);
+    analysisMenu->addAction("Repérer les fonctions", this, &MainWindow::showFunctions);
+    analysisMenu->addAction("Rechercher un motif d'octets", this, &MainWindow::searchPattern);
+    analysisButton->setMenu(analysisMenu);
+    tools->addWidget(analysisButton);
     layout->addLayout(tools);
     layout->addWidget(output_);
     setCentralWidget(central);
@@ -394,6 +405,69 @@ void MainWindow::disassembleFile() {
         status_->setText(QString("%1 instruction(s) décodée(s)").arg(static_cast<qulonglong>(instructions.size())));
     } catch (const std::exception& e) {
         QMessageBox::critical(this, "Désassemblage impossible", e.what());
+    }
+}
+
+void MainWindow::showStrings() {
+    if (currentBytes_.empty()) {
+        QMessageBox::information(this, "Aucun fichier", "Ouvrez d'abord un fichier.");
+        return;
+    }
+    const auto matches = debugger::find_strings(std::span<const std::uint8_t>(currentBytes_));
+    QString result = QString("Chaînes ASCII trouvées : %1\\n\\n").arg(static_cast<qulonglong>(matches.size()));
+    for (const auto& match : matches)
+        result += QString("Offset 0x%1  %2\\n")
+            .arg(match.where, 8, 16, QLatin1Char('0'))
+            .arg(QString::fromStdString(match.text));
+    output_->setPlainText(result);
+    status_->setText(QString("%1 chaîne(s) trouvée(s)").arg(static_cast<qulonglong>(matches.size())));
+}
+
+void MainWindow::showFunctions() {
+    if (currentBytes_.empty() || parsed_.sections.empty()) {
+        QMessageBox::information(this, "Analyse indisponible", "Ouvrez un exécutable contenant une section reconnue.");
+        return;
+    }
+    try {
+        auto arch = parsed_.architecture;
+        if (!parsed_.architecture_known) {
+            const auto selected = architecture_->currentData().toString();
+            arch = selected == "x86" ? debugger::Architecture::x86 :
+                selected == "arm64" ? debugger::Architecture::arm64 : debugger::Architecture::x86_64;
+        }
+        const auto matches = debugger::find_functions(std::span<const std::uint8_t>(currentBytes_), parsed_, arch);
+        QString result = QString("Cibles de fonctions détectées : %1\\n\\n").arg(static_cast<qulonglong>(matches.size()));
+        for (const auto& match : matches)
+            result += QString("Adresse virtuelle 0x%1  %2\\n")
+                .arg(match.where, 8, 16, QLatin1Char('0'))
+                .arg(QString::fromStdString(match.text));
+        output_->setPlainText(result);
+        status_->setText(QString("%1 cible(s) détectée(s)").arg(static_cast<qulonglong>(matches.size())));
+    } catch (const std::exception& e) {
+        QMessageBox::critical(this, "Analyse impossible", e.what());
+    }
+}
+
+void MainWindow::searchPattern() {
+    if (currentBytes_.empty()) {
+        QMessageBox::information(this, "Aucun fichier", "Ouvrez d'abord un fichier.");
+        return;
+    }
+    bool ok = false;
+    const auto pattern = QInputDialog::getText(this, "Motif d'octets",
+        "Saisissez des octets hexadécimaux (?? = octet quelconque) :",
+        QLineEdit::Normal, QString(), &ok).trimmed();
+    if (!ok) return;
+    try {
+        const auto matches = debugger::find_pattern(std::span<const std::uint8_t>(currentBytes_), pattern.toStdString());
+        QString result = QString("Occurrences : %1\\nMotif : %2\\n\\n")
+            .arg(static_cast<qulonglong>(matches.size())).arg(pattern);
+        for (const auto& match : matches)
+            result += QString("Offset fichier 0x%1\\n").arg(match.where, 8, 16, QLatin1Char('0'));
+        output_->setPlainText(result);
+        status_->setText(QString("%1 occurrence(s)").arg(static_cast<qulonglong>(matches.size())));
+    } catch (const std::exception& e) {
+        QMessageBox::warning(this, "Motif invalide", QString::fromUtf8(e.what()));
     }
 }
 
