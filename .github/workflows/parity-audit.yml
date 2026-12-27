@@ -1,0 +1,27 @@
+name: x64dbg parity audit
+on:
+  push:
+    branches: [port/x64dbg-cross-platform]
+  pull_request:
+    branches: [port/x64dbg-cross-platform]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-parity:
+    name: Compare source features with official x64dbg
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate parity report
+        run: |
+          set -o pipefail
+          python3 tools/x64dbg_parity_audit.py --format markdown | tee x64dbg-parity-report.md
+          cat x64dbg-parity-report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload parity report
+        uses: actions/upload-artifact@v4
+        with:
+          name: x64dbg-parity-report
+          path: x64dbg-parity-report.md
+          if-no-files-found: error
+          retention-days: 30
