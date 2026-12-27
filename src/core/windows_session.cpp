@@ -85,6 +85,8 @@ void LiveSession::kill() {
             if (e.dwDebugEventCode == EXIT_PROCESS_DEBUG_EVENT) break;
         }
     }
+    for (auto& [id, handle] : threads_) closeFile(static_cast<HANDLE>(handle));
+    closeFile(static_cast<HANDLE>(process_));
     process_ = thread_ = nullptr;
     threads_.clear();
     pid_ = tid_ = 0;
