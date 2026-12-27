@@ -27,6 +27,18 @@ CONTEXT contextOf(void* thread) {
     return c;
 }
 void closeFile(HANDLE file) { if (file && file != INVALID_HANDLE_VALUE) CloseHandle(file); }
+std::uint64_t imageEntry(HANDLE process, void* imageBase) {
+    IMAGE_DOS_HEADER dos{};
+    SIZE_T got = 0;
+    if (!ReadProcessMemory(process, imageBase, &dos, sizeof dos, &got) || got != sizeof dos ||
+        dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew <= 0) return 0;
+    IMAGE_NT_HEADERS64 nt{};
+    auto* header = static_cast<unsigned char*>(imageBase) + dos.e_lfanew;
+    if (!ReadProcessMemory(process, header, &nt, sizeof nt, &got) || got != sizeof nt ||
+        nt.Signature != IMAGE_NT_SIGNATURE || nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+        nt.OptionalHeader.AddressOfEntryPoint == 0) return 0;
+    return reinterpret_cast<std::uint64_t>(imageBase) + nt.OptionalHeader.AddressOfEntryPoint;
+}
 }
 
 void LiveSession::launch(const std::string& path, const std::vector<std::string>& args) {
@@ -52,7 +64,7 @@ void LiveSession::launch(const std::string& path, const std::vector<std::string>
         kill();
         throw std::runtime_error("Les programmes 32 bits ne sont pas encore pris en charge.");
     }
-    if (!entry_) throw std::runtime_error("Point d'entrée Windows introuvable.");
+    if (!entry_) { kill(); throw std::runtime_error("Point d'entrée PE Windows introuvable ou invalide."); }
     toggleBreakpoint(entry_);
     temporary_ = entry_;
     resume();
@@ -109,7 +121,7 @@ bool LiveSession::next(unsigned timeoutMs) {
     case CREATE_PROCESS_DEBUG_EVENT:
         process_ = e.u.CreateProcessInfo.hProcess;
         threads_[tid_] = e.u.CreateProcessInfo.hThread;
-        entry_ = reinterpret_cast<std::uint64_t>(e.u.CreateProcessInfo.lpStartAddress);
+        entry_ = imageEntry(process_, e.u.CreateProcessInfo.lpBaseOfImage);
         closeFile(e.u.CreateProcessInfo.hFile);
         break;
     case CREATE_THREAD_DEBUG_EVENT: threads_[tid_] = e.u.CreateThread.hThread; break;
