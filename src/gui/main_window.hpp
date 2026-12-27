@@ -1,6 +1,7 @@
 #pragma once
 
 #include "debugger/binary_parser.hpp"
+#include "debugger/analysis.hpp"
 #include <QMainWindow>
 #ifdef Q_OS_ANDROID
 #include "android_local_debugger.hpp"
@@ -24,6 +25,9 @@ private slots:
     void openFile();
     void disassembleFile();
     void showHexView();
+    void showStrings();
+    void showFunctions();
+    void searchPattern();
     void launchNativeDebugger();
 private:
     QString currentPath_;
