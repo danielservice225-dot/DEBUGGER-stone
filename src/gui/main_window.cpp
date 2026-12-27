@@ -245,7 +245,21 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
     connect(disassembleButton, &QPushButton::clicked, this, &MainWindow::disassembleFile);
     connect(hexButton, &QPushButton::clicked, this, &MainWindow::showHexView);
     statusBar()->addWidget(status_);
+#ifdef Q_OS_ANDROID
+    output_->setPlainText(
+        "ÉTAT DU DÉBOGAGE ANDROID — NON VALIDÉ\n\n"
+        "Compilation Android de ces modifications : NON TESTÉE.\n"
+        "Lecture et écriture mémoire sur le téléphone : NON TESTÉES sur un appareil physique.\n"
+        "Intégration Shizuku et débogage d'autres applications autorisées : À DÉVELOPPER.\n\n"
+        "Le moteur ptrace local du menu Débogage est un prototype de test sur un processus enfant. "
+        "Sa présence dans l'interface ne confirme ni sa compilation Android ni son fonctionnement sur le téléphone. "
+        "Le débogage d'une autre application n'est pas disponible actuellement.\n\n"
+        "Ouvrez un exécutable PE, ELF ou Mach-O pour afficher ses sections et son point d'entrée."
+    );
+    status_->setText("Android : fonctionnalités de débogage non validées");
+#else
     output_->setPlainText("Ouvrez un exécutable PE, ELF ou Mach-O pour afficher ses sections et son point d'entrée.");
+#endif
 }
 
 void MainWindow::openFile() {
